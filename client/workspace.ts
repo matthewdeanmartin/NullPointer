@@ -1,0 +1,1117 @@
+import {
+  ChangeDetectorRef,
+  Component,
+  HostListener,
+  inject,
+  signal,
+  DestroyRef,
+} from "@angular/core";
+import { ActivatedRoute, Router, RouterLink } from "@angular/router";
+import {
+  FormsModule,
+  ReactiveFormsModule,
+  FormControl,
+  FormGroup,
+} from "@angular/forms";
+import { NgTemplateOutlet, JsonPipe } from "@angular/common";
+import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
+import {
+  filters,
+  kinds,
+  redact,
+  type Draft,
+  type Summary,
+  type Thread,
+  type Post,
+  type RequestSpec,
+  type Run,
+  type Copy,
+  type Profile,
+  simulator,
+  defaultModel,
+  hostFor,
+  isCli,
+} from "../contracts/index.ts";
+import { wakes } from "../contracts/wake.ts";
+import { api, outdated, service } from "./api";
+import { Changes } from "./changes";
+import { cache, Connection } from "./connection";
+import { Editor } from "./editor";
+import { SimilarQuestions } from "./similar";
+import { Help } from "./help";
+import { Prompts } from "./prompts";
+import { markdown } from "./markdown";
+import { translate } from "./translations";
+
+const prices = new Map<
+  string,
+  { id: string; input?: string; output?: string }
+>();
+const saved = {
+  term: "",
+  filter: "all",
+  tag: "",
+  pointer: "",
+  literal: false,
+  sort: "",
+  page: 0,
+  scroll: 0,
+};
+const control = (s = "") => new FormControl(s, { nonNullable: true });
+type Preview = {
+  spec: RequestSpec;
+  digest: string;
+  endpoint: string;
+  payload: unknown;
+  addition?: string;
+  sensitive: boolean;
+  images: boolean;
+};
+type Tag = {
+  example: string;
+  tag: string;
+  description: string;
+  firstSeen: number;
+  total: number;
+  week: number;
+};
+type Site = {
+  changes: Record<string, string>;
+  digest: string;
+
+  url: string;
+  files: Record<string, string>;
+  sensitive: boolean;
+};
+@Component({
+  selector: "np-workspace",
+  imports: [
+    FormsModule,
+    ReactiveFormsModule,
+    RouterLink,
+    NgTemplateOutlet,
+    JsonPipe,
+    Changes,
+    Connection,
+    Editor,
+    Help,
+    SimilarQuestions,
+    Prompts,
+  ],
+  templateUrl: "workspace.html",
+})
+export class Workspace {
+  route = inject(ActivatedRoute);
+  router = inject(Router);
+  cd = inject(ChangeDetectorRef);
+  destroy = inject(DestroyRef);
+  lang = localStorage.getItem("language") || "en";
+  t = (key: string) => translate(key, this.lang);
+  date = (value: string) =>
+    new Date(value.replace(" ", "T") + "Z").toLocaleString(this.lang, {
+      dateStyle: "medium",
+      timeStyle: "short",
+    });
+  /** Listings show plain text, so code fences and Markdown marks are noise. */
+  excerpt = (body: string) =>
+    body
+      .replace(/^\s*(```|~~~).*$/gm, "")
+      .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+      .replace(/[*_`#>]+/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 180);
+  isCli = isCli;
+  outdated = outdated;
+  service = service;
+  about = "";
+  switchLanguage(value: string) {
+    document.documentElement.lang = this.lang = value;
+    localStorage.setItem("language", value);
+  }
+  markdown = markdown;
+  redact = redact;
+  kinds = kinds;
+  filters = filters;
+  search = saved;
+  pointers: string[] = [];
+  labels: Tag[] = [];
+  tagTerm = "";
+  tagSort = "Popular";
+  tagPage = 0;
+  editingTag?: Tag;
+  problems: string[] = [];
+  synonyms: { alias: string; tag: string }[] = [];
+  deletedCount = 0;
+  mergeInto = "";
+  /** The current name for a tag, following a merge. */
+  tagName(tag: string) {
+    return this.synonyms.find((s) => s.alias === tag)?.tag ?? tag;
+  }
+  aliases(tag: string) {
+    return this.synonyms.filter((s) => s.tag === tag).map((s) => s.alias);
+  }
+  get selectedTag() {
+    const name = this.tagName(this.search.tag);
+    return this.labels.find((x) => x.tag === name);
+  }
+  get matchingTags() {
+    const term = this.tagTerm.trim().toLowerCase();
+    const tags = this.labels.filter((t) =>
+      [t.tag, ...this.aliases(t.tag)].some((n) => n.includes(term)),
+    );
+    if (this.tagSort === "Name")
+      tags.sort((a, b) => a.tag.localeCompare(b.tag, this.lang));
+    if (this.tagSort === "New") tags.sort((a, b) => b.firstSeen - a.firstSeen);
+    return tags;
+  }
+  mergeTag() {
+    void this.work(async () => {
+      const into = this.mergeInto.trim().toLowerCase();
+      const from = this.editingTag!.tag;
+      await api("tag/merge", { from, into });
+      this.close();
+      await this.load(false);
+      if (this.search.tag === from) this.filterBy(this.tagName(from));
+    });
+  }
+  separate(alias: string) {
+    void this.work(async () => {
+      await api("tag/separate", { alias });
+      await this.load(false);
+    });
+  }
+  editTag(tag: Tag) {
+    this.editingTag = { ...tag };
+    this.mergeInto = "";
+    this.modal("Edit tag");
+  }
+  saveTag() {
+    void this.work(async () => {
+      const { tag, description } = this.editingTag!;
+      await api("tag", { tag, description });
+      this.close();
+      await this.load(false);
+    });
+  }
+
+  items: Summary[] = [];
+  loaded = signal(false);
+  error = signal("");
+  notice = signal("");
+  current = signal<Thread | null>(null);
+  dirty = signal(false);
+  saving = signal(false);
+  form = new FormGroup({
+    title: control(),
+    body: control(),
+    pointer: control(),
+    tags: control(),
+    kind: control("general"),
+  });
+  edit = false;
+
+  draftWarning = false;
+  text: Record<string, string> = {};
+  editing = "";
+  result = "worked";
+  environment = "";
+  note = "";
+  outcomeFor = "";
+  page = this.route.snapshot.routeConfig?.path || "";
+  nav = [
+    ["", "Questions"],
+    ["tags", "Tags"],
+    ["saved", "Saved"],
+    ["users", "Voices"],
+    ["help", "Help"],
+  ];
+  profiles: Profile[] = [simulator];
+  get builtIn() {
+    return ["claude", "codex", "openrouter", "ollama"].flatMap(
+      (id) => this.profiles.find((p) => p.id === id) ?? [],
+    );
+  }
+  active = simulator;
+  config: Profile = { ...simulator };
+  custom = false;
+  hasKey?: boolean;
+  stats = { questions: 0, verified: 0, accepted: 0, own: 0 };
+  inbox: {
+    seq: number;
+    q: string;
+    id: string;
+    body: string;
+    author: string;
+    created: string;
+    title: string;
+  }[] = [];
+  read = 0;
+  get unread() {
+    return this.inbox.filter((i) => i.seq > this.read).length;
+  }
+  get points() {
+    return (
+      this.stats.questions * 5 + this.stats.own * 10 + this.stats.verified * 15
+    );
+  }
+  get badges() {
+    return [
+      ["Curious", this.stats.questions],
+      ["Contributor", this.stats.own],
+      ["Decisive", this.stats.accepted],
+      ["Verified solution", this.stats.verified],
+    ] as const;
+  }
+  get earned() {
+    return this.badges.filter((b) => b[1]).length;
+  }
+  get provider() {
+    return this.active.provider;
+  }
+  get model() {
+    return this.active.model;
+  }
+  panel = "";
+  past: string[] = [];
+  detail?: Run;
+  modal(name: string) {
+    this.panel = name;
+    this.cd.detectChanges();
+    const el = document.querySelector<HTMLDialogElement>("#popup")!;
+    if (!el.open) el.showModal();
+    el.scrollTop = 0;
+  }
+  close() {
+    document.querySelector<HTMLDialogElement>("#popup")?.close();
+    this.panel = "";
+  }
+  providerName(p: Profile["provider"]) {
+    return {
+      practice: "Practice",
+      openrouter: "OpenRouter",
+      ollama: "Ollama",
+      claude: "Claude",
+      codex: "Codex",
+    }[p];
+  }
+  /** Fill the host for models with one first-party host. Leave other choices alone. */
+  setModel(model: string) {
+    if (
+      this.config.provider === "openrouter" &&
+      this.config.route === hostFor(this.config.model)
+    )
+      this.config.route = hostFor(model);
+    this.config.model = model;
+  }
+  fillModel() {
+    if (this.config.model) return;
+    this.config.model =
+      { claude: "sonnet", codex: "gpt-6-luna", openrouter: defaultModel }[
+        this.config.provider as string
+      ] ?? "";
+    if (this.config.provider === "openrouter")
+      this.config.route = hostFor(this.config.model);
+  }
+  mode(p: Profile) {
+    if (p.provider === "practice") return this.t("Practice · offline");
+    const provider = this.providerName(p.provider);
+    return p.name === provider
+      ? provider + (p.model ? " · " + p.model : "")
+      : provider + " · " + p.name;
+  }
+  account(data: any) {
+    if (!data.profiles) return;
+    this.profiles = data.profiles;
+    const next = this.profiles.find((p) => p.id === data.active)!;
+    if (JSON.stringify(this.active) !== JSON.stringify(next))
+      this.preview = undefined;
+    this.active = next;
+    this.stats = data.stats;
+    this.inbox = data.inbox;
+    this.read = data.read;
+  }
+  switchMode(event: Event) {
+    const select = event.target as HTMLSelectElement;
+    const id = select.value;
+    select.value = this.active.id;
+    this.select(id);
+  }
+  select(id: string) {
+    const profile = this.profiles.find((p) => p.id === id)!;
+    if (!profile?.model) {
+      if (profile) this.configure(profile);
+      return;
+    }
+    void this.work(async () => {
+      this.account(await api("active", { id }));
+      this.models = [];
+      this.notice.set(this.mode(this.active));
+    });
+  }
+  configure(p: Profile, duplicate = false) {
+    this.config = { ...p };
+    if (duplicate) {
+      this.config.id = crypto.randomUUID();
+      this.config.name = "";
+      this.config.card = "";
+    }
+    this.fillModel();
+    this.custom = this.config.id !== this.config.provider;
+    this.models = [];
+    this.key = "";
+    if (this.page !== "settings" || this.custom) this.modal("configuration");
+    if (p.provider !== "openrouter") this.discover(true);
+    if (p.provider === "openrouter") this.keyStatus();
+  }
+  keyStatus() {
+    this.hasKey = undefined;
+    void api("key")
+      .then((d) => {
+        this.hasKey = d.configured;
+        this.cd.markForCheck();
+      })
+      .catch(() => {});
+  }
+  saveProfile() {
+    void this.work(async () => {
+      if (this.config.provider === "openrouter" && this.key.trim())
+        await this.saveKey(false);
+      this.account(await api("profile", this.config));
+      this.close();
+      this.notice.set(this.mode(this.active) + " · " + this.model);
+    });
+  }
+  markRead() {
+    void this.work(async () =>
+      this.account(await api("inbox", { seq: this.inbox[0]?.seq ?? 0 })),
+    );
+  }
+  async searchAll() {
+    this.search.page = 0;
+    if (!this.page) {
+      this.reload();
+      return;
+    }
+    saved.term = this.search.term;
+    await this.router.navigate(["/"]);
+  }
+  filterBy(tag = "", pointer = "") {
+    Object.assign(saved, {
+      term: "",
+      pointer,
+      tag,
+      filter: "all",
+      page: 0,
+      scroll: 0,
+    });
+    void this.router.navigate(["/"], {
+      queryParams: tag ? { tag } : pointer ? { pointer } : {},
+    });
+    if (!this.page) this.reload();
+  }
+  changeBackend(provider: Profile["provider"]) {
+    const base = this.profiles.find((p) => p.id === provider)!;
+    this.config = {
+      ...this.config,
+      provider,
+      model: base.model,
+      route: base.route,
+    };
+    this.fillModel();
+    this.key = "";
+    this.models = [];
+    if (provider === "openrouter") this.keyStatus();
+  }
+  editPublicTags(event: Event, c: Copy) {
+    c.tags = (event.target as HTMLInputElement).value
+      .split(/[,\s]+/)
+      .filter(Boolean);
+    this.site = undefined;
+  }
+  key = "";
+  models: { id: string; input?: string; output?: string }[] = [];
+  candidates: string[] = [];
+  preview?: Preview;
+  copies: Record<string, Copy> = {};
+  source = "";
+  get slugs() {
+    return Object.keys(this.copies);
+  }
+  slug = "";
+
+  base = "";
+  site?: Site;
+  file = "";
+  withdraw = false;
+  busy = signal(false);
+  rendering = signal(false);
+  private pending?: Promise<boolean>;
+  private generation = 0;
+  private searchId = 0;
+  private timer?: ReturnType<typeof setTimeout>;
+  private listening = new Set<string>();
+  private abort = new AbortController();
+  constructor() {
+    document.documentElement.lang = this.lang;
+    if (!this.page)
+      this.route.queryParamMap.pipe(takeUntilDestroyed()).subscribe((p) => {
+        this.search.tag = p.get("tag") || "";
+        if (this.search.tag) {
+          this.search.filter = "all";
+          this.search.term = "";
+          this.search.page = 0;
+        }
+        this.search.pointer = p.get("pointer") || "";
+        if (this.loaded()) this.reload();
+      });
+
+    this.destroy.onDestroy(() => {
+      clearTimeout(this.timer);
+      this.abort.abort();
+    });
+    this.form.valueChanges.pipe(takeUntilDestroyed()).subscribe(() => {
+      this.dirty.set(true);
+      this.preview = undefined;
+      this.site = undefined;
+      this.draftWarning = this.sensitive(
+        Object.values(this.form.getRawValue()).join("\n"),
+      );
+      this.generation++;
+      clearTimeout(this.timer);
+      this.timer = setTimeout(() => void this.flush(), 250);
+    });
+    this.route.paramMap.pipe(takeUntilDestroyed()).subscribe((params) => {
+      void this.work(async () => {
+        const id = params.get("id");
+        this.account(await api("account"));
+        if (this.page === "settings") {
+          const wanted =
+            this.route.snapshot.queryParamMap.get("model") ??
+            (this.provider === "practice" ? "claude" : this.provider);
+          const profile = this.profiles.find((p) => p.id === wanted);
+          if (profile) this.configure(profile);
+        }
+        if (this.page === "profile")
+          this.about = (await api("settings")).about ?? "";
+        if (this.page === "users" && !cache())
+          void api("cli")
+            .then((data) => {
+              cache.set(data);
+              this.cd.markForCheck();
+            })
+            .catch(() => {});
+        if (this.page === "publish") await this.loadSite();
+        if (this.page === "saved") {
+          this.search = {
+            ...saved,
+            term: "",
+            pointer: "",
+            tag: "",
+            filter: "bookmarked",
+            page: 0,
+            scroll: 0,
+          };
+        }
+        if (this.page === "tags") {
+          this.search = { ...saved, term: "", page: 0 };
+        }
+
+        if (id) {
+          if (!(await this.flush())) return;
+          const q = await api<Thread>("q/" + id);
+          this.setThread(q);
+          this.form.reset(
+            {
+              title: q.title,
+              body: q.body,
+              kind: q.kind,
+              pointer: q.pointer,
+              tags: q.tags.join(", "),
+            },
+            { emitEvent: false },
+          );
+          this.edit =
+            !q.deleted &&
+            (!q.title ||
+              !q.pointer ||
+              !q.revisions.some((v) => v.version === q.version));
+          this.draftWarning = this.sensitive(
+            Object.values(this.form.getRawValue()).join("\n"),
+          );
+          this.text = {};
+          this.candidates = [];
+
+          this.site = undefined;
+          this.preview = undefined;
+          document.title =
+            (q.title || this.t("Ask a question")) + " · NullPointer";
+          if (this.edit) this.focus("pointer");
+          const hash = this.route.snapshot.fragment;
+          if (hash)
+            setTimeout(
+              () => document.getElementById(hash)?.scrollIntoView(),
+              50,
+            );
+        } else
+          document.title =
+            this.t(
+              this.nav.find((n) => n[0] === this.page)?.[1] || "Settings",
+            ) + " · NullPointer";
+        await this.load(false);
+        const anchor = this.route.snapshot.fragment;
+        if (!id)
+          setTimeout(() => {
+            if (anchor) document.getElementById(anchor)?.scrollIntoView();
+            else scrollTo(0, this.page ? 0 : this.search.scroll);
+          }, 60);
+      });
+    });
+  }
+  @HostListener("window:beforeunload", ["$event"]) protect(
+    event: BeforeUnloadEvent,
+  ) {
+    if (this.dirty()) event.preventDefault();
+  }
+  @HostListener("document:drop", ["$event"]) block(event: DragEvent) {
+    event.preventDefault();
+  }
+  focus(id: string) {
+    setTimeout(() => document.getElementById(id)?.focus());
+  }
+  sensitive(s: string) {
+    return redact(s) !== s;
+  }
+  fail(e: unknown) {
+    this.error.set(
+      this.t(
+        e instanceof Error && e.message === "409"
+          ? "This revision or action is no longer valid. Check your changes before reloading."
+          : "Could not complete the request. Check the fields, server and provider settings.",
+      ),
+    );
+    if (!this.panel) this.focus("error");
+  }
+  async work(fn: () => Promise<void>) {
+    this.error.set("");
+    this.notice.set("");
+    try {
+      await fn();
+    } catch (e) {
+      this.fail(e);
+    } finally {
+      this.cd.markForCheck();
+    }
+  }
+  async load(reset = true) {
+    const n = ++this.searchId;
+    if (reset) this.search.page = 0;
+    const query = this.current()
+      ? ""
+      : "?term=" +
+        encodeURIComponent(this.search.term) +
+        "&literal=" +
+        Number(this.search.literal);
+    const data = await api("archive" + query);
+    if (n !== this.searchId) return;
+    this.items = data.items;
+    this.labels = data.tags;
+    this.problems = data.problems ?? [];
+    this.synonyms = data.synonyms ?? [];
+    this.deletedCount = data.deleted ?? 0;
+    this.pointers = [
+      ...new Set([
+        "Programming",
+        "Cooking",
+        "Mathematics",
+        "Writing",
+        "Home improvement",
+        ...data.pointers,
+      ]),
+    ];
+    this.loaded.set(true);
+    this.cd.markForCheck();
+  }
+  remember() {
+    this.search.scroll = window.scrollY;
+  }
+  reload() {
+    void this.work(() => this.load());
+  }
+  get filtered() {
+    const { filter, pointer, sort } = this.search;
+    const tag = this.tagName(this.search.tag);
+    const list = this.items.filter(
+      (q) =>
+        (!pointer || pointer === q.pointer) &&
+        (!tag || q.tags.includes(tag)) &&
+        (filter === "all" ||
+          filter === q.status ||
+          (filter === "unanswered" && !q.count) ||
+          (filter === "bookmarked" && q.bookmark) ||
+          (filter === "verified" && q.verified) ||
+          (filter === "published" && q.published)),
+    );
+    const by: Record<string, (q: Summary) => string | number> = {
+      updated: (q) => q.updated,
+      newest: (q) => q.created,
+      viewed: (q) => q.viewed ?? "",
+      answers: (q) => q.count,
+    };
+    const key = by[sort];
+    // Without a choice, keep the server's order: best match, or latest change.
+    return key
+      ? list.sort((a, b) => (key(a) < key(b) ? 1 : key(a) > key(b) ? -1 : 0))
+      : list;
+  }
+  showDeleted() {
+    Object.assign(saved, { tag: "", pointer: "", filter: "all", page: 0 });
+    this.search.term = "is:deleted";
+    this.search.literal = false;
+    this.reload();
+  }
+  get draft(): Draft {
+    const v = this.form.getRawValue();
+    return {
+      ...v,
+      kind: v.kind as Draft["kind"],
+      tags: v.tags
+        .split(/[,\s]+/)
+        .filter(Boolean)
+        .map((t) => t.toLowerCase()),
+    };
+  }
+  linked() {
+    return this.current()!.links.map((l) => l.id);
+  }
+  /** The draft goes to deleted questions, so a wrong click loses nothing. */
+  same(id: string) {
+    void this.work(async () => {
+      if (!(await this.flush())) return;
+      await api(this.path("delete"), {});
+      await this.router.navigate(["/q", id]);
+    });
+  }
+  remove(post?: string) {
+    void this.work(async () => {
+      if (!(await this.flush())) return;
+      this.setThread(await api(this.path("delete"), { post }));
+      this.edit = false;
+      this.preview = undefined;
+      this.candidates = this.candidates.filter((c) => c !== post);
+      this.notice.set(this.t("Deleted. You can restore it."));
+    });
+  }
+  restore(post?: string) {
+    void this.work(async () => {
+      this.setThread(await api(this.path("restore"), { post }));
+      this.notice.set(this.t("Restored"));
+    });
+  }
+  purge() {
+    void this.work(async () => {
+      await api(this.path("purge"), {});
+      this.close();
+      await this.router.navigate(["/"]);
+    });
+  }
+  answerSort = "best";
+  /** Numbers follow posting order, so sorting never renames an answer. */
+  number(p: Post) {
+    return (
+      this.current()!
+        .posts.filter((x) => x.type === "answer")
+        .indexOf(p) + 1
+    );
+  }
+  get answers() {
+    const q = this.current()!;
+    const list = this.posts("answer");
+    if (this.answerSort === "newest") return list.reverse();
+    if (this.answerSort === "oldest") return list;
+    // Evidence first: what worked, then what was accepted, then what helped.
+    const rank = (p: Post) =>
+      (({ worked: 8, partial: 1, failed: -8 })[
+        q.outcomes.find((o) => o.answer === p.id)?.result ?? ""
+      ] ?? 0) +
+      (q.accepted === p.id ? 4 : 0) +
+      p.vote * 2;
+    return list.sort((a, b) => rank(b) - rank(a));
+  }
+  get deletedPosts() {
+    return this.current()!.posts.filter((p) => p.deleted);
+  }
+  fullHistory = false;
+  readonly fields = ["title", "pointer", "kind", "tags", "body"] as const;
+  /** Field by field, against the version before it. */
+  revisionChanges(index: number) {
+    const all = this.current()!.revisions;
+    const [now, old] = [all[index], all[index + 1]];
+    if (!old) return [];
+    return this.fields
+      .map((field) => ({
+        field,
+        before: String(old[field]).replaceAll(
+          ",",
+          field === "tags" ? ", " : ",",
+        ),
+        after: String(now[field]).replaceAll(
+          ",",
+          field === "tags" ? ", " : ",",
+        ),
+      }))
+      .filter((c) => c.before !== c.after);
+  }
+  setThread(q: Thread) {
+    this.current.set(q);
+    if (this.loaded())
+      void api("account")
+        .then((a) => {
+          this.account(a);
+          this.cd.markForCheck();
+        })
+        .catch(() => {});
+
+    for (const r of q.runs)
+      if (r.state === "running" && !this.listening.has(r.key)) {
+        this.listening.add(r.key);
+        void this.work(async () => {
+          try {
+            await api("events/" + r.key, undefined, this.abort.signal);
+          } catch {
+            if (this.abort.signal.aborted) return;
+            await new Promise((resolve) => setTimeout(resolve, 1500));
+          }
+          this.listening.delete(r.key);
+          if (this.current()?.id === q.id) await this.refresh();
+        });
+      }
+  }
+  path(action: string) {
+    return "q/" + this.current()!.id + "/" + action;
+  }
+  async refresh() {
+    const q = await api<Thread>("q/" + this.current()!.id);
+    if (q.id === this.current()?.id && q.version === this.current()?.version)
+      this.setThread(q);
+  }
+  flush(): Promise<boolean> {
+    if (this.pending) return this.pending;
+    if (!this.dirty()) return Promise.resolve(true);
+    this.saving.set(true);
+    this.pending = this.saveLoop().finally(() => {
+      this.pending = undefined;
+      this.saving.set(false);
+    });
+    return this.pending;
+  }
+  async saveLoop() {
+    try {
+      while (this.dirty()) {
+        const tick = this.generation;
+        const item = await api<Summary>(this.path("save"), {
+          version: this.current()!.version,
+          draft: this.draft,
+        });
+        this.current.update((q) => ({ ...q!, ...item }));
+        if (tick === this.generation) this.dirty.set(false);
+      }
+      this.error.set("");
+      return true;
+    } catch (e) {
+      this.fail(e);
+      return false;
+    }
+  }
+  includeComment(p: Post) {
+    this.form.controls.body.setValue(
+      [this.draft.body, p.body].filter(Boolean).join("\n\n"),
+    );
+    this.edit = true;
+    this.focus("title");
+  }
+  get rendered() {
+    const source = this.site?.files[this.file] || "";
+    return (
+      source
+        .match(/<main>([\s\S]*?)<\/main>/)?.[1]
+        ?.replace(/<script[\s\S]*?<\/script>/g, "")
+        .replace(/ href="[^"]*"/g, "") || ""
+    );
+  }
+  /** Posts first if needed, then gives the voice a turn. No dialog. */
+  async ask(who = this.active) {
+    if (!who.model) {
+      this.configure(who);
+      return;
+    }
+    if (this.edit) await this.done();
+    if (this.edit) return;
+    void this.work(async () => {
+      if (!(await this.flush())) return;
+      this.setThread(await api(this.path("turn"), { who: who.id }));
+    });
+  }
+  working(id: string) {
+    return this.current()?.runs.find(
+      (r) => r.state === "running" && r.persona?.id === id,
+    );
+  }
+  /** Configured voices, then the apps still to set up. */
+  get helpers() {
+    const real = this.profiles.filter((p) => p.provider !== "practice");
+    const ready = real.filter((p) => p.model);
+    return [
+      ...(this.provider === "practice" ? [this.active] : []),
+      ...ready.sort(
+        (a, b) =>
+          Number(b.id === this.active.id) - Number(a.id === this.active.id),
+      ),
+      ...real.filter((p) => !p.model && isCli(p.provider)),
+    ];
+  }
+  /** Who a comment will reach, shown before it is sent. */
+  reaches(text = "", parent: string | null = null) {
+    return text.trim()
+      ? wakes(text, parent, this.current()!.posts, this.profiles)
+          .map((p) => p.name)
+          .join(", ")
+      : "";
+  }
+  /** What a voice was told, read and did during its turn. */
+  record(run: Run) {
+    return run.purpose === "turn" && run.result
+      ? (JSON.parse(run.result) as {
+          system: string;
+          opening: string;
+          calls: { tool: string; input: unknown; output: string }[];
+        })
+      : null;
+  }
+  appState(p: Profile) {
+    const app = cache()?.apps.find((a) => a.id === p.provider);
+    if (!app) return "";
+    return !app.found
+      ? "Not installed"
+      : app.auth === "ready"
+        ? "Signed in"
+        : app.auth === "signed-out"
+          ? "Signed out"
+          : "";
+  }
+  saveAbout() {
+    void this.work(async () => {
+      await api("settings", { about: this.about });
+      this.notice.set(this.t("Saved"));
+    });
+  }
+  async done() {
+    if (
+      !this.form.controls.pointer.value.trim() ||
+      !this.form.controls.title.value.trim()
+    ) {
+      this.error.set(this.t("Choose a Pointer and enter a title."));
+      this.focus(
+        !this.form.controls.pointer.value.trim() ? "pointer" : "title",
+      );
+      return;
+    }
+    if (await this.flush()) {
+      try {
+        this.setThread(
+          await api(this.path("submit"), { version: this.current()!.version }),
+        );
+        this.account(await api("account"));
+      } catch (e) {
+        this.fail(e);
+        return;
+      }
+      this.edit = false;
+      this.focus("heading");
+      this.cd.markForCheck();
+    }
+  }
+  async create(source?: string) {
+    if (!(await this.flush())) return;
+    await this.work(async () => {
+      const item = await api("new", { key: crypto.randomUUID(), source });
+      await this.router.navigate(["/q", item.id]);
+    });
+  }
+  action(data: Record<string, unknown>, clear?: string) {
+    void this.work(async () => {
+      if (!(await this.flush())) return;
+      this.setThread(
+        await api(this.path("action"), {
+          ...data,
+          version: this.current()!.version,
+        }),
+      );
+      if (clear) this.text[clear] = "";
+      this.editing = "";
+      if (this.panel === "Record outcome") this.close();
+      this.outcomeFor = "";
+      this.note = "";
+      this.preview = undefined;
+    });
+  }
+  post(key: string, type = "comment", parent: string | null = null) {
+    this.action({ action: "post", body: this.text[key], type, parent }, key);
+  }
+  posts(type: string, parent: string | null = null) {
+    return this.current()!.posts.filter(
+      (p) => p.type === type && p.parent === parent && !p.deleted,
+    );
+  }
+  runFor(p: Post) {
+    return this.current()!.runs.find((r) => r.key === p.run);
+  }
+  outcome() {
+    this.action({
+      action: "outcome",
+      answer: this.outcomeFor,
+      result: this.result,
+      environment: this.environment,
+      note: this.note,
+    });
+  }
+  toggle(ids: string[], id: string) {
+    if (ids.includes(id)) ids.splice(ids.indexOf(id), 1);
+    else ids.push(id);
+    this.preview = undefined;
+    this.site = undefined;
+  }
+  discover(quiet = false) {
+    const who = this.config.provider;
+    if (quiet) {
+      // Only a convenience: the model can always be typed.
+      void api("models/" + who)
+        .then((list) => {
+          if (this.config.provider === who) this.models = list;
+          this.cd.markForCheck();
+        })
+        .catch(() => {});
+      return;
+    }
+    void this.work(async () => {
+      const list = await api("models/" + who);
+      if (who === "openrouter") for (const m of list) prices.set(m.id, m);
+      if (this.config.provider === who) this.models = list;
+    });
+  }
+  get price() {
+    return prices.get(this.model);
+  }
+  async saveKey(remove: boolean) {
+    await api("key", { key: remove ? "" : this.key.trim() });
+    this.key = "";
+    this.hasKey = !remove;
+    this.notice.set(this.t("Credential updated"));
+  }
+  credential(remove = false) {
+    void this.work(() => this.saveKey(remove));
+  }
+  judge() {
+    void this.work(async () => {
+      this.preview = undefined;
+      const spec: RequestSpec = {
+        purpose: "judge",
+        key: crypto.randomUUID(),
+        model: this.model,
+        route: this.active.route,
+        persona: this.active,
+        version: this.current()!.version,
+        provider: this.provider,
+        candidates: this.candidates,
+      };
+      this.preview = await api(this.path("preview"), spec);
+      this.modal("Confirm request");
+    });
+  }
+  send() {
+    const preview = this.preview!;
+    this.busy.set(true);
+    void this.work(async () => {
+      try {
+        this.setThread(
+          await api(this.path("run"), {
+            spec: preview.spec,
+            digest: preview.digest,
+          }),
+        );
+        this.close();
+        this.preview = undefined;
+      } finally {
+        this.busy.set(false);
+      }
+    });
+  }
+  cancel(key: string) {
+    void this.work(async () => {
+      await api("cancel", { key });
+      await this.refresh();
+    });
+  }
+  async loadSite() {
+    const data = await api("site");
+    this.copies = data.copies;
+    this.base = data.base;
+    this.source = data.source;
+    this.slug = this.slugs[0] || "";
+    this.site = undefined;
+  }
+  publish(approve = false) {
+    void this.work(async () => {
+      const input = {
+        base: this.base,
+        source: this.source,
+        withdraw: this.withdraw,
+        copies: this.withdraw ? {} : this.copies,
+        approval: approve ? this.site?.digest : undefined,
+      };
+      this.rendering.set(true);
+      const data = await api("publish", input).finally(() =>
+        this.rendering.set(false),
+      );
+      if (approve) {
+        this.notice.set(this.t("Exported to") + " " + data.dest);
+        await this.loadSite();
+        this.focus("notice");
+      } else {
+        this.site = data;
+        this.file = "index.html";
+      }
+    });
+  }
+  files() {
+    return Object.keys(this.site?.files || {});
+  }
+  restart() {
+    void this.work(async () => {
+      await api("restart", {});
+      this.notice.set(this.t("Restarting…"));
+      // Give the old copy time to go, then wait for the new one.
+      for (let i = 0; i < 40; i++) {
+        await new Promise((r) => setTimeout(r, 1000));
+        const up = await fetch("/api/session", {
+          headers: { "x-nullpointer": "start" },
+        }).then(
+          (r) => r.ok,
+          () => false,
+        );
+        if (up && i > 1) return location.reload();
+      }
+      throw Error("restart");
+    });
+  }
+  utility(op: string) {
+    void this.work(async () => {
+      const data = await api(op, {});
+      this.notice.set(
+        data.file ||
+          this.t(op === "shutdown" ? "Server stopped" : "Search rebuilt"),
+      );
+      this.focus("notice");
+    });
+  }
+}

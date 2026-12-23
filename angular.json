@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "cli": {
+    "analytics": false
+  },
+  "projects": {
+    "client": {
+      "projectType": "application",
+      "root": "client",
+      "sourceRoot": "client",
+      "architect": {
+        "build": {
+          "builder": "@angular/build:application",
+          "options": {
+            "browser": "client/main.ts",
+            "index": "client/index.html",
+            "tsConfig": "client/tsconfig.json",
+            "styles": ["client/styles.scss"],
+            "stylePreprocessorOptions": {
+              "includePaths": ["node_modules/@uswds/uswds/packages"]
+            },
+            "outputPath": "dist/client",
+            "optimization": {
+              "scripts": true,
+              "styles": {
+                "minify": true,
+                "inlineCritical": false
+              },
+              "fonts": false
+            }
+          },
+          "configurations": {
+            "development": {
+              "optimization": false,
+              "sourceMap": true
+            }
+          }
+        },
+        "serve": {
+          "builder": "@angular/build:dev-server",
+          "options": {
+            "buildTarget": "client:build",
+            "proxyConfig": "client/proxy.cjs"
+          }
+        },
+        "test": {
+          "builder": "@angular/build:unit-test",
+          "options": {
+            "tsConfig": "client/tsconfig.spec.json"
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "slow-loop": {
+    "title": "Why does repeated list membership slow down my Python loop?",
+    "tags": [
+      "python",
+      "performance"
+    ],
+    "body": "**First draft** — Why is my Python program slow?\n\n> Moderator comment — Which operation is slow? How large are the inputs and what did you expect?\n\n**Revision** — I filter 50,000 integers against 10,000 blocked IDs. Doubling both lists almost quadruples runtime. How do I keep the original order and get close to linear time?\n\n```python\nallowed = [n for n in items if n not in blocked]\n```",
+    "answers": [
+      "Build a lookup set **once**, then traverse the original list.\n\n```python\nexcluded = set(blocked)\nallowed = [n for n in items if n not in excluded]\n```\n\nList membership scans up to every blocked ID per item. Hash membership takes constant time on average. The output still follows `items`, including repeated values.",
+      "Compare both outputs on duplicates, an empty blocklist, and an all-blocked list. Time the entire operation including set construction."
+    ]
+  },
+  "sqlite-types": {
+    "title": "Why does SQLite use dynamic typing?",
+    "tags": [
+      "sqlite",
+      "databases"
+    ],
+    "body": "Can two rows in the same column contain different storage classes?",
+    "answers": [
+      "SQLite associates the storage class with each value. A column’s affinity can convert a value during insertion. Use `typeof(column_name)` to inspect stored values. For stronger enforcement consider `STRICT` tables."
+    ]
+  },
+  "crisp-tofu": {
+    "title": "How can I keep tofu crisp in a vegetable stir-fry?",
+    "tags": [
+      "vegetarian",
+      "cooking"
+    ],
+    "body": "My firm tofu browns well, then goes soft when I add the sauce. I want crisp edges without deep frying.",
+    "answers": [
+      "Pat the tofu dry, coat lightly with cornstarch and pan-fry in a single layer. Move it to a rack while cooking the vegetables. Reduce the sauce separately and add the tofu just before serving."
+    ]
+  }
+}

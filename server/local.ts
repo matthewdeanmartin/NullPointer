@@ -1,0 +1,215 @@
+import { execFileSync, spawnSync } from "node:child_process";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { homedir, tmpdir, userInfo } from "node:os";
+import { join } from "node:path";
+import { X509Certificate } from "node:crypto";
+import { fileURLToPath } from "node:url";
+import { connect } from "node:net";
+
+/**
+ * Gives NullPointer a name, a trusted certificate and a place in Windows
+ * startup: npm run local, local:status, local:restart and local:remove.
+ */
+export const siteName = "nullpointer.local";
+/** Its own loopback address, so port 443 does not clash with other local sites. */
+export const siteAddress = "127.0.0.3";
+export const profile = () =>
+  process.env["NULLPOINTER_HOME"] || join(homedir(), ".nullpointer");
+export const tlsFiles = () => ({
+  cert: join(profile(), "tls", "cert.pem"),
+  key: join(profile(), "tls", "key.pem"),
+});
+const task = "NullPointer";
+const root = fileURLToPath(new URL("..", import.meta.url));
+const self = fileURLToPath(import.meta.url);
+const hosts = join(
+  process.env["SystemRoot"] ?? "C:\\Windows",
+  "System32/drivers/etc/hosts",
+);
+export const mapped = (text: string) =>
+  text.split(/\r?\n/).some((line) => {
+    const [address, ...names] = line.split("#")[0].trim().split(/\s+/);
+    return (
+      address === siteAddress && names.some((n) => n.toLowerCase() === siteName)
+    );
+  });
+const isMapped = () => mapped(readFileSync(hosts, "utf8"));
+const open = (port: number, host = "127.0.0.1") =>
+  new Promise<boolean>((done) => {
+    const s = connect({ port, host, timeout: 1000 });
+    s.once("connect", () => (s.destroy(), done(true)));
+    for (const e of ["error", "timeout"])
+      s.once(e, () => (s.destroy(), done(false)));
+  });
+async function until(want: boolean, seconds: number) {
+  for (let i = 0; i < seconds * 4; i++) {
+    if ((await open(4317)) === want) return true;
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  return false;
+}
+const schtasks = (...args: string[]) =>
+  spawnSync("schtasks.exe", args, { encoding: "utf8", windowsHide: true });
+const xml = (text: string) =>
+  text.replace(/[<>&"]/g, (c) => `&#${c.charCodeAt(0)};`);
+/**
+ * Runs as this user after sign-in, because the app sign-ins and saved keys
+ * belong to the user and are locked before that. It repeats every five minutes
+ * and is ignored while running, so a crash does not take the site away.
+ */
+export function definition(user: string, node: string, folder: string) {
+  const args = `--headless "${node}" server/start.ts --service`;
+  return `<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo><Description>NullPointer at https://${siteName}/</Description></RegistrationInfo>
+  <Triggers><LogonTrigger><Enabled>true</Enabled><UserId>${xml(user)}</UserId><Delay>PT15S</Delay>
+    <Repetition><Interval>PT5M</Interval><StopAtDurationEnd>false</StopAtDurationEnd></Repetition>
+  </LogonTrigger></Triggers>
+  <Principals><Principal id="Author"><UserId>${xml(user)}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+    <Enabled>true</Enabled>
+  </Settings>
+  <Actions Context="Author"><Exec>
+    <Command>C:\\Windows\\System32\\conhost.exe</Command>
+    <Arguments>${xml(args)}</Arguments>
+    <WorkingDirectory>${xml(folder)}</WorkingDirectory>
+  </Exec></Actions>
+</Task>`;
+}
+function certificate() {
+  const { cert, key } = tlsFiles();
+  if (existsSync(cert) && existsSync(key)) {
+    const c = new X509Certificate(readFileSync(cert));
+    const days = (Date.parse(c.validTo) - Date.now()) / 86_400_000;
+    if (c.checkHost(siteName) && days > 30) return;
+  }
+  mkdirSync(join(profile(), "tls"), { recursive: true, mode: 0o700 });
+  // Uses the certificate authority mkcert already set up on this computer.
+  execFileSync(
+    "mkcert",
+    ["-cert-file", cert, "-key-file", key, siteName, siteAddress],
+    { stdio: "pipe" },
+  );
+}
+function name() {
+  if (isMapped()) return;
+  // Only this step needs administrator rights. Windows asks first.
+  const quoted = (s: string) => "'" + s.replaceAll("'", "''") + "'";
+  spawnSync(
+    "powershell.exe",
+    [
+      ...["-NoProfile", "-Command"],
+      `Start-Process -Wait -WindowStyle Hidden -Verb RunAs -FilePath ${quoted(process.execPath)} -ArgumentList ${quoted(`"${self}" hosts`)}`,
+    ],
+    { stdio: "inherit", windowsHide: true },
+  );
+  if (!isMapped())
+    console.log(
+      `The name is not set up yet. Allow the Windows prompt, or add this line to ${hosts} as an administrator:\n${siteAddress} ${siteName}`,
+    );
+}
+async function start() {
+  await until(false, 20);
+  const r = schtasks("/Run", "/TN", task);
+  if (r.status) throw Error(r.stderr.trim());
+  if (!(await until(true, 30)))
+    throw Error("It did not start. See " + join(profile(), "service.log"));
+}
+/** Asks the running copy to finish and close its files. */
+async function stop() {
+  const url = "http://127.0.0.1:4317/api/";
+  const headers: Record<string, string> = { "x-nullpointer": "start" };
+  const session = await fetch(url + "session", { headers })
+    .then((r) => r.json())
+    .catch(() => undefined);
+  if (!session) return;
+  headers["x-nullpointer"] = (session as { session: string }).session;
+  headers["content-type"] = "application/json";
+  await fetch(url + "shutdown", { method: "POST", headers, body: "{}" });
+  if (!(await until(false, 20))) throw Error("The running copy did not stop.");
+}
+async function status() {
+  const { cert } = tlsFiles();
+  const until = existsSync(cert)
+    ? new X509Certificate(readFileSync(cert)).validTo
+    : "none";
+  console.log("Name        ", isMapped() ? siteName : "not set up");
+  console.log("Certificate ", until);
+  console.log(
+    "At sign-in  ",
+    schtasks("/Query", "/TN", task).status ? "no" : "yes",
+  );
+  console.log("Running     ", (await open(4317)) ? "yes" : "no");
+  console.log(
+    "HTTPS       ",
+    (await open(443, siteAddress)) ? `https://${siteName}/` : "no",
+  );
+}
+if (import.meta.main) {
+  if (process.platform !== "win32")
+    throw Error("This sets up Windows. Elsewhere, use npm start.");
+  switch (process.argv[2]) {
+    case "hosts": {
+      const text = readFileSync(hosts, "utf8");
+      if (!mapped(text))
+        appendFileSync(
+          hosts,
+          (text.endsWith("\n") ? "" : "\r\n") +
+            `${siteAddress} ${siteName}\r\n`,
+        );
+      break;
+    }
+    case "install": {
+      certificate();
+      name();
+      const folder = mkdtempSync(join(tmpdir(), "np-task-"));
+      try {
+        const file = join(folder, "task.xml");
+        const user = `${process.env["USERDOMAIN"]}\\${userInfo().username}`;
+        writeFileSync(
+          file,
+          "\ufeff" + definition(user, process.execPath, root),
+          "utf16le",
+        );
+        const r = schtasks("/Create", "/F", "/TN", task, "/XML", file);
+        if (r.status) throw Error(r.stderr.trim());
+      } finally {
+        rmSync(folder, { recursive: true, force: true });
+      }
+      await stop();
+      await start();
+      await status();
+      break;
+    }
+    case "start":
+      await start();
+      break;
+    case "restart":
+      await stop();
+      await start();
+      await status();
+      break;
+    case "remove":
+      schtasks("/Delete", "/F", "/TN", task);
+      await stop();
+      rmSync(join(profile(), "tls"), { recursive: true, force: true });
+      console.log(
+        `Removed. Your questions are untouched. ${siteName} is still in ${hosts}.`,
+      );
+      break;
+    default:
+      await status();
+  }
+}

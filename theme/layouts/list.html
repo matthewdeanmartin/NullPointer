@@ -1,0 +1,9 @@
+{{ define "main" }}
+{{ if .IsHome }}<h1>Question archive</h1>
+{{ if site.Params.demo }}<p>Explore sample discussions from a private Q&amp;A notebook. <a href="https://github.com/matthewdeanmartin/NullPointer">Get NullPointer</a></p>{{ end }}
+<form action="{{ site.BaseURL }}" data-index="{{ "index.json" | relURL }}"><label>Search questions and answers <input name="q" type="search"></label> <button>Search</button></form>
+<div aria-live="polite" id="matches"></div><script defer src="{{ "search.js" | relURL }}"></script>
+{{ else }}<h1>{{ .Title }}</h1>{{ end }}
+{{ range .Paginator.Pages }}<article><h2><a href="{{ .RelPermalink }}">{{ .Title }}</a></h2>{{ with .Params.question }}<p>{{ . | plainify | truncate 160 }}</p>{{ end }}{{ partial "tags.html" . }}</article>{{ end }}
+{{ template "_internal/pagination.html" . }}
+{{ end }}

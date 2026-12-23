@@ -1,0 +1,1 @@
+[{{ range $i,$p := site.RegularPages }}{{ if $i }},{{ end }}{{ dict "title" .Title "url" .RelPermalink "body" .Params.question "answers" .Params.responses "tags" .Params.tags | jsonify }}{{ end }}]

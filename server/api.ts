@@ -1,0 +1,624 @@
+import fastify from "fastify";
+import files from "@fastify/static";
+import { randomUUID } from "node:crypto";
+import { fileURLToPath } from "node:url";
+import { z } from "zod";
+import {
+  body,
+  draft,
+  id,
+  version,
+  request,
+  publication,
+  profile,
+  profileId,
+  clis,
+  apiVersion,
+  isCli,
+  settings,
+  imageTypes,
+  tagName,
+  type CliName,
+  type Profile,
+  type Settings,
+} from "../contracts/index.ts";
+import { parseQuery } from "../contracts/query.ts";
+import { store, check } from "./store.ts";
+import {
+  generate,
+  prepare,
+  runner,
+  shuffled,
+  keyring,
+  validModel,
+  cliPath,
+  type Adapter,
+} from "./provider.ts";
+import {
+  codexModels,
+  inspect,
+  locate,
+  loginArgs,
+  others,
+  signIn,
+  validPath,
+} from "./cli.ts";
+import { defaults, prompts } from "./prompts.ts";
+import { take, turns, type Reason, type Taker } from "./turn.ts";
+import { wakes } from "../contracts/wake.ts";
+import { publish, render, siteSource } from "./site.ts";
+
+const action = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("post"),
+    version,
+    type: z.enum(["answer", "comment"]),
+    parent: id.nullable(),
+    body,
+  }),
+  z.object({ action: z.literal("edit"), post: id, body }),
+  z.object({ action: z.literal("accept"), answer: id.nullable() }),
+  z.object({
+    action: z.literal("vote"),
+    answer: id,
+    value: z.union([z.literal(-1), z.literal(0), z.literal(1)]),
+  }),
+  z.object({ action: z.literal("bookmark"), value: z.boolean() }),
+  z.object({ action: z.literal("link"), target: id }),
+  z.object({
+    action: z.literal("outcome"),
+    answer: id,
+    result: z.enum(["worked", "partial", "failed"]),
+    environment: z.string().max(500),
+    note: z.string().max(8000),
+  }),
+]);
+export interface Options {
+  adapter?: Adapter;
+  taker?: Taker;
+  serve?: boolean;
+  /** Names this site also answers to over HTTPS, on their usual port. */
+  names?: string[];
+  /** Present when Windows runs the site and can start it again. */
+  restart?: () => void;
+}
+export async function api(
+  dir: string,
+  port: number,
+  {
+    adapter = generate,
+    taker = take,
+    serve = true,
+    names = [],
+    restart,
+  }: Options = {},
+) {
+  const app = fastify({ bodyLimit: 4_000_000 });
+  const s = store(dir);
+  const runs = runner(s, adapter);
+  const voices = turns(s, runs.active, "http://127.0.0.1:" + port, taker);
+  const login = signIn();
+  const session = randomUUID();
+  const host = "127.0.0.1:" + port;
+  const origins = new Map([
+    [host, "http://" + host],
+    ...names.map((n) => [n, "https://" + n] as const),
+  ]);
+  app.addHook("onRequest", async (req, res) => {
+    res.headers({
+      "cache-control": "no-store",
+      "referrer-policy": "no-referrer",
+      "x-content-type-options": "nosniff",
+      "content-security-policy":
+        "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'",
+    });
+    check(
+      origins.has(req.headers.host ?? "") &&
+        (!req.headers.origin ||
+          req.headers.origin === origins.get(req.headers.host!)),
+      403,
+    );
+    if (req.routeOptions.url?.startsWith("/api/")) {
+      check(
+        req.headers["x-nullpointer"] ===
+          (req.routeOptions.url === "/api/session" ? "start" : session),
+        403,
+      );
+    }
+  });
+  app.setErrorHandler((err: any, req, res) => {
+    const code = err instanceof z.ZodError ? 400 : (err.statusCode ?? 500);
+    res.code(code).send({ error: code });
+  });
+  app.addHook("onClose", async () => {
+    for (const controller of runs.active.values()) controller.abort();
+    login.cancel();
+    s.db.close();
+  });
+  app.get("/api/session", async () => ({
+    session,
+    version: apiVersion,
+    service: Boolean(restart),
+  }));
+  // Claude Code and Codex connect here during a turn. The token is the session.
+  app.post("/mcp", async (req, res) => {
+    const token = /^Bearer ([0-9a-f]{48})$/.exec(
+      req.headers.authorization ?? "",
+    )?.[1];
+    check(token && !req.headers.origin, 403);
+    const message = req.body as { id?: unknown };
+    const reply = voices.serve(token, message);
+    return message?.id === undefined ? res.code(202).send() : reply;
+  });
+  function account() {
+    const prefs = s.one("SELECT * FROM preferences");
+    const stats = s.one(
+      "SELECT count(*) questions,coalesce(sum(verified),0) verified, count(accepted) accepted FROM summaries WHERE deleted IS NULL AND EXISTS(SELECT 1 FROM revisions WHERE q=summaries.id)",
+    );
+    const own = s.one(
+      "SELECT count(*) answers FROM posts WHERE run IS NULL AND type='answer' AND deleted IS NULL AND q IN (SELECT id FROM questions WHERE deleted IS NULL)",
+    ).answers;
+    const inbox = s.all(
+      "SELECT p.rowid seq,p.id,p.q,p.body,p.author,p.created,json_extract(draft,'$.title') title FROM posts p JOIN questions ON questions.id=p.q WHERE p.run IS NOT NULL AND p.deleted IS NULL AND questions.deleted IS NULL ORDER BY p.rowid DESC",
+    );
+    return {
+      profiles: s.all("SELECT * FROM profiles ORDER BY rowid"),
+      active: prefs.active,
+      inbox,
+      read: prefs.inbox_read,
+      stats: { ...stats, own },
+    };
+  }
+  app.get("/api/account", async () => account());
+  app.post("/api/inbox", async (req) => {
+    const { seq } = z.object({ seq: z.int().nonnegative() }).parse(req.body);
+    s.run("UPDATE preferences SET inbox_read=max(inbox_read,?)", seq);
+    return account();
+  });
+  app.post("/api/active", async (req) => {
+    const who = profileId.parse((req.body as any)?.id);
+    check(s.one("SELECT id FROM profiles WHERE id=? AND model<>''", who));
+    s.run("UPDATE preferences SET active=?", who);
+    return account();
+  });
+  app.post("/api/profile", async (req) => {
+    const p = profile.parse(req.body);
+    check(
+      p.provider !== "practice" &&
+        p.model &&
+        p.id !== "practice" &&
+        (p.id === p.provider || id.safeParse(p.id).success),
+      400,
+    );
+    check(validModel(p), 400);
+    check(
+      !s.one("SELECT id FROM profiles WHERE name=? AND id<>?", p.name, p.id),
+    );
+    s.tx(() => {
+      s.run(
+        "INSERT INTO profiles VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET effort=excluded.effort,name=excluded.name,model=excluded.model,route=excluded.route,card=excluded.card,provider=excluded.provider",
+        p.id,
+        p.name,
+        p.provider,
+        p.model,
+        p.route,
+        p.card,
+        p.effort,
+      );
+      s.run("UPDATE preferences SET active=?", p.id);
+    });
+    return account();
+  });
+  function preferences(): Settings {
+    return {
+      autodetect:
+        s.one("SELECT value FROM settings WHERE key='autodetect'")?.value !==
+        "0",
+      paths: { claude: cliPath(s, "claude"), codex: cliPath(s, "codex") },
+      prompts: prompts(s),
+      defaults,
+      about: s.setting("about"),
+    };
+  }
+  app.get("/api/settings", async () => preferences());
+  app.post("/api/settings", async (req) => {
+    const input = settings.parse(req.body);
+    for (const name of clis)
+      check(validPath(name, input.paths?.[name] ?? ""), 400);
+    const put = (key: string, value: string) =>
+      value
+        ? s.run(
+            "INSERT INTO settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            key,
+            value,
+          )
+        : s.run("DELETE FROM settings WHERE key=?", key);
+    s.tx(() => {
+      if (input.about !== undefined) put("about", input.about);
+      if (input.autodetect !== undefined)
+        put("autodetect", input.autodetect ? "1" : "0");
+      for (const [k, v] of Object.entries(input.paths ?? {}))
+        put("path." + k, v);
+      // Blank or unchanged text goes back to the built-in version.
+      for (const [k, v] of Object.entries(input.prompts ?? {}))
+        put("prompt." + k, v === defaults[k as keyof typeof defaults] ? "" : v);
+    });
+    return preferences();
+  });
+  const program = (name: CliName) => locate(name, cliPath(s, name));
+  app.get("/api/cli", async () => ({
+    apps: await Promise.all(clis.map((c) => inspect(c, cliPath(s, c)))),
+    others: others(),
+    login: login.state(),
+  }));
+  app.get("/api/cli/login", async () => login.state());
+  app.post("/api/cli/login", async (req) => {
+    const input = z
+      .strictObject({
+        id: z.enum(clis),
+        method: z.enum(["subscription", "api"]),
+      })
+      .parse(req.body);
+    const path = program(input.id);
+    check(path, 404);
+    const args = (
+      loginArgs[input.id] as Partial<Record<string, readonly string[]>>
+    )[input.method];
+    check(args, 400);
+    check(login.start(input.id, path, args));
+    return login.state();
+  });
+  app.post("/api/cli/cancel", async () => {
+    login.cancel();
+    return login.state();
+  });
+  app.get("/api/key", async () => ({
+    configured: Boolean(await (await keyring()).getPassword()),
+  }));
+  app.post("/api/q/:id/submit", async (req) => {
+    const q = z.object({ id }).parse(req.params).id;
+    const input = z.object({ version }).parse(req.body);
+    s.tx(() => s.snapshot(q, input.version));
+    return s.thread(q);
+  });
+  app.post("/api/tag", async (req) => {
+    const { tag, description } = z
+      .strictObject({
+        tag: z.string(),
+        description: z.string().trim().max(2000),
+      })
+      .parse(req.body);
+    check(
+      s.run("UPDATE tags SET description=? WHERE tag=?", description, tag)
+        .changes,
+    );
+    return { ok: true };
+  });
+  app.post("/api/tag/merge", async (req) => {
+    const { from, into } = z
+      .strictObject({ from: z.string(), into: tagName })
+      .parse(req.body);
+    s.tx(() => s.merge(from, into));
+    return { ok: true };
+  });
+  app.post("/api/tag/separate", async (req) => {
+    const { alias } = z.strictObject({ alias: z.string() }).parse(req.body);
+    check(s.run("DELETE FROM synonyms WHERE alias=?", alias).changes);
+    return { ok: true };
+  });
+  app.post("/api/similar", async (req) => {
+    const input = z
+      .strictObject({ text: z.string().max(1000), except: id.optional() })
+      .parse(req.body);
+    return s.similar(input.text, input.except);
+  });
+  const starts: Record<(typeof imageTypes)[number], RegExp> = {
+    "image/png": /^\x89PNG\r\n\x1a\n/,
+    "image/jpeg": /^\xff\xd8\xff/,
+    "image/webp": /^RIFF[\s\S]{4}WEBP/,
+  };
+  const imageLimit = 6 * 1024 * 1024;
+  app.addContentTypeParser(
+    [...imageTypes],
+    { parseAs: "buffer", bodyLimit: imageLimit },
+    (_, data, done) => done(null, data),
+  );
+  app.post("/api/images", { bodyLimit: imageLimit }, async (req) => {
+    const type = z.enum(imageTypes).parse(req.headers["content-type"]);
+    const data = req.body as Buffer;
+    check(starts[type].test(data.subarray(0, 12).toString("latin1")), 400);
+    const key = randomUUID();
+    s.run("INSERT INTO images(id,type,data) VALUES(?,?,?)", key, type, data);
+    return { url: "/images/" + key };
+  });
+  // An <img> cannot send the session header. The random name and the policy
+  // header below keep other sites from reading one.
+  app.get("/images/:id", async (req, res) => {
+    const { id: key } = z.object({ id }).parse(req.params);
+    const image = s.one("SELECT type,data FROM images WHERE id=?", key);
+    check(image, 404);
+    return res
+      .headers({
+        "content-type": image.type,
+        "cross-origin-resource-policy": "same-origin",
+      })
+      .send(Buffer.from(image.data));
+  });
+  const target = z.strictObject({ post: id.optional() });
+  app.post("/api/q/:id/delete", async (req) => {
+    const q = z.object({ id }).parse(req.params).id;
+    const { post } = target.parse(req.body);
+    s.tx(() => s.remove(q, post));
+    if (!post)
+      for (const { key } of s.all(
+        "SELECT key FROM runs WHERE q=? AND state='running'",
+        q,
+      ))
+        runs.active.get(key)?.abort();
+    return s.thread(q);
+  });
+  app.post("/api/q/:id/restore", async (req) => {
+    const q = z.object({ id }).parse(req.params).id;
+    const { post } = target.parse(req.body);
+    s.tx(() => s.restore(q, post));
+    return s.thread(q);
+  });
+  app.post("/api/q/:id/purge", async (req) => {
+    s.purge(z.object({ id }).parse(req.params).id);
+    return { ok: true };
+  });
+  app.get("/api/archive", async (req) => {
+    const { term = "", literal } = z
+      .object({
+        term: z.string().max(500).optional(),
+        literal: z.string().optional(),
+      })
+      .parse(req.query);
+    return {
+      items: s.list(term.trim(), literal === "1"),
+      problems: literal === "1" ? [] : parseQuery(term).problems,
+      synonyms: s.all("SELECT alias,tag FROM synonyms ORDER BY alias"),
+      deleted: s.one(
+        "SELECT count(*) n FROM questions WHERE deleted IS NOT NULL",
+      ).n,
+      tags: s.all(
+        "SELECT t.tag,t.description,t.rowid firstSeen,min(nullif(json_extract(q.draft,'$.title'),'')) example,count(*) total,sum(q.updated>=datetime('now','-7 days')) week FROM tags t JOIN labels l ON l.tag=t.tag JOIN questions q ON q.id=l.q WHERE q.deleted IS NULL GROUP BY t.tag ORDER BY total DESC,t.tag",
+      ),
+      pointers: s
+        .all(
+          "select distinct json_extract(draft,'$.pointer') p from questions where deleted is null",
+        )
+        .map((t) => t.p)
+        .filter(Boolean),
+    };
+  });
+  app.get("/api/q/:id", async (req) => {
+    const q = z.object({ id }).parse(req.params).id;
+    s.run("UPDATE questions SET viewed=CURRENT_TIMESTAMP WHERE id=?", q);
+    return s.thread(q);
+  });
+  app.post("/api/new", async (req) => {
+    const { key, source } = z
+      .object({ key: id, source: id.optional() })
+      .parse(req.body);
+    return s.tx(() => {
+      const item = s.create(key);
+      if (source) {
+        s.get(source);
+        s.run("INSERT OR IGNORE INTO links VALUES(?,?)", key, source);
+      }
+      return item;
+    });
+  });
+  app.post("/api/q/:id/save", async (req) => {
+    const q = z.object({ id }).parse(req.params).id;
+    const input = z.object({ version, draft }).parse(req.body);
+    return s.tx(() => s.save(q, input.version, input.draft));
+  });
+  app.post("/api/q/:id/action", async (req) => {
+    const q = z.object({ id }).parse(req.params).id;
+    const a = action.parse(req.body);
+    // Work out who is being spoken to before the thread changes.
+    const { posts } = s.thread(q);
+    const profiles = s.all("SELECT * FROM profiles") as Profile[];
+    const call: [string, Reason][] =
+      a.action === "post" && a.type === "comment"
+        ? wakes(a.body, a.parent, posts, profiles).map((p) => [
+            p.id,
+            a.body.toLowerCase().includes("@" + p.name.toLowerCase())
+              ? "named"
+              : "reply",
+          ])
+        : a.action === "outcome" && a.result !== "worked"
+          ? posts
+              .filter((p) => p.id === a.answer && p.bot)
+              .filter((p) => profiles.some((x) => x.id === p.bot && x.model))
+              .map((p) => [p.bot!, "failed"])
+          : [];
+    s.tx(() => {
+      s.live(q);
+      if ("answer" in a && a.answer)
+        check(
+          s.one(
+            "SELECT id FROM posts WHERE id=? AND q=? AND type='answer' AND deleted IS NULL",
+            a.answer,
+            q,
+          ),
+        );
+      switch (a.action) {
+        case "post":
+          s.snapshot(q, a.version);
+          check(!a.parent || a.type === "comment");
+          s.post(q, a.version, a.type, a.body, a.parent);
+          break;
+        case "edit":
+          check(
+            s.one(
+              "SELECT id FROM posts WHERE id=? AND q=? AND run IS NULL AND deleted IS NULL",
+              a.post,
+              q,
+            ),
+          );
+          s.amend(q, a.post, a.body);
+          break;
+        case "bookmark":
+          s.run(
+            "UPDATE questions SET bookmark=? WHERE id=?",
+            Number(a.value),
+            q,
+          );
+          break;
+        case "vote":
+          s.run("UPDATE posts SET vote=? WHERE id=?", a.value, a.answer);
+          break;
+        case "accept":
+          s.run("UPDATE questions SET accepted=? WHERE id=?", a.answer, q);
+          break;
+        case "link":
+          check(q !== a.target);
+          s.get(a.target);
+          s.run("INSERT OR IGNORE INTO links VALUES(?,?)", q, a.target);
+          break;
+        case "outcome":
+          s.run(
+            "INSERT INTO outcomes(q,answer,result,environment,note) VALUES(?,?,?,?,?)",
+            q,
+            a.answer,
+            a.result,
+            a.environment,
+            a.note,
+          );
+          s.index(q);
+      }
+      if (a.action !== "bookmark" && a.action !== "vote")
+        s.run("UPDATE questions SET updated=CURRENT_TIMESTAMP WHERE id=?", q);
+    });
+    for (const [who, why] of call) voices.start(q, who, why);
+    return s.thread(q);
+  });
+  app.post("/api/q/:id/turn", async (req) => {
+    const q = z.object({ id }).parse(req.params).id;
+    const { who } = z.strictObject({ who: profileId }).parse(req.body);
+    voices.start(q, who, "asked");
+    return s.thread(q);
+  });
+  app.post("/api/key", async (req) => {
+    const key = z
+      .string()
+      .max(512)
+      .parse(z.object({ key: z.string() }).parse(req.body).key);
+    const entry = await keyring();
+    if (key) await entry.setPassword(key);
+    else await entry.deletePassword();
+    return { ok: true };
+  });
+  app.get("/api/models/:provider", async (req) => {
+    const { provider } = z
+      .object({ provider: z.enum(["openrouter", "ollama", ...clis]) })
+      .parse(req.params);
+    if (isCli(provider)) {
+      // Claude Code has no catalog command. These aliases follow its latest models.
+      if (provider === "claude")
+        return ["sonnet", "opus", "haiku", "fable"].map((id) => ({ id }));
+      const path = program(provider);
+      check(path, 404);
+      return (await codexModels(path)).map((id) => ({ id }));
+    }
+    const url =
+      provider === "openrouter"
+        ? "https://openrouter.ai/api/v1/models"
+        : "http://127.0.0.1:11434/api/tags";
+    const response = await fetch(url, {
+      redirect: "error",
+      signal: AbortSignal.timeout(15000),
+    });
+    check(response.ok);
+    const data = (await response.json()) as any;
+    return provider === "ollama"
+      ? data.models.map((m: any) => ({ id: m.name }))
+      : data.data.map((m: any) => ({
+          id: m.id,
+          input: m.pricing.prompt,
+          output: m.pricing.completion,
+        }));
+  });
+  app.post("/api/q/:id/preview", async (req) => {
+    const q = z.object({ id }).parse(req.params).id;
+    const spec = request.parse(req.body);
+    if (spec.candidates) spec.candidates = shuffled(spec.candidates);
+    return { spec, ...prepare(s, q, spec) };
+  });
+  app.post("/api/q/:id/run", async (req) => {
+    const q = z.object({ id }).parse(req.params).id;
+    const { spec, digest } = z
+      .strictObject({ spec: request, digest: z.string() })
+      .parse(req.body);
+    runs.start(q, spec, digest);
+    return s.thread(q);
+  });
+  app.post("/api/cancel", async (req) => {
+    const key = z.object({ key: id }).parse(req.body).key;
+    runs.active.get(key)?.abort();
+    return { ok: true };
+  });
+  app.get("/api/events/:key", async (req, res) => {
+    const key = z.object({ key: id }).parse(req.params).key;
+    check(s.one("SELECT key FROM runs WHERE key=?", key), 404);
+    res.hijack();
+    res.raw.writeHead(200, {
+      "Content-Type": "text/event-stream",
+      "Cache-Control": "no-store",
+    });
+    // Ends when there is something new to show, so replies appear as they come.
+    const seen = () =>
+      s.one(
+        "SELECT (SELECT max(rowid) FROM posts) post,(SELECT max(rowid) FROM edits) edit",
+      );
+    const before = JSON.stringify(seen());
+    const timer = setInterval(() => {
+      const state = s.one("SELECT state FROM runs WHERE key=?", key)?.state;
+      res.raw.write("data: " + state + "\n\n");
+      if (state !== "running" || JSON.stringify(seen()) !== before)
+        res.raw.end();
+    }, 500);
+    res.raw.on("close", () => clearInterval(timer));
+  });
+  let publishing = false;
+  app.get("/api/site", async () => siteSource(s));
+  app.post("/api/publish", { bodyLimit: 128 * 1024 * 1024 }, async (req) => {
+    const input = publication.parse(req.body);
+    check(!publishing, 429);
+    publishing = true;
+    try {
+      return await publish(s, input, render);
+    } finally {
+      publishing = false;
+    }
+  });
+  app.post("/api/backup", async () => ({ file: s.backup() }));
+  app.post("/api/rebuild", async () => {
+    s.tx(() => s.index());
+    return { ok: true };
+  });
+  app.post("/api/restart", async () => {
+    check(restart, 404);
+    restart();
+    setTimeout(() => void app.close(), 100);
+    return { ok: true };
+  });
+  app.post("/api/shutdown", async () => {
+    setTimeout(() => void app.close(), 100);
+    return { ok: true };
+  });
+  if (serve) {
+    await app.register(files, {
+      root: fileURLToPath(new URL("../dist/client/browser", import.meta.url)),
+    });
+    app.setNotFoundHandler((req, res) =>
+      req.method === "GET" && !req.url.startsWith("/api/")
+        ? res.sendFile("index.html")
+        : res.code(404).send(),
+    );
+  }
+  return { app, s, session, host, voices };
+}

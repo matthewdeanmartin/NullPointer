@@ -1,0 +1,4 @@
+{{ define "main" }}<h1>{{ .Title }}</h1>{{ partial "tags.html" . }}
+<article>{{ .Params.question | replaceRE `\{\{` "&#123;&#123;" | markdownify }}</article><h2>Answers ({{ len .Params.responses }})</h2>
+{{ range $i,$a := .Params.responses }}<article id="answer-{{ add $i 1 }}"><a href="#answer-{{ add $i 1 }}">Answer {{ add $i 1 }}</a><div>{{ $a | replaceRE `\{\{` "&#123;&#123;" | markdownify }}</div></article>{{ end }}{{ end }}
+

@@ -1,0 +1,42 @@
+{
+  "name": "nullpointer",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "client",
+    "server",
+    "contracts"
+  ],
+  "engines": {
+    "node": ">=26.13.1 <27"
+  },
+  "scripts": {
+    "build": "tsc --noEmit && ng build",
+    "start": "node server/start.ts",
+    "local": "node server/local.ts install",
+    "local:status": "node server/local.ts status",
+    "local:restart": "node server/local.ts restart",
+    "local:remove": "node server/local.ts remove",
+    "dev": "ng serve",
+    "test": "vitest run server && ng test --watch=false",
+    "e2e": "npm run demo && playwright test",
+    "demo": "node server/site.ts",
+    "restore": "node server/restore.ts",
+    "bench": "node server/bench.ts",
+    "demo:serve": "node server/demo.ts",
+    "format": "prettier --write client contracts server e2e angular.json package.json tsconfig.json playwright.config.ts theme/static"
+  },
+  "devDependencies": {
+    "@angular/build": "22.3.2",
+    "@angular/cli": "22.3.2",
+    "@angular/compiler-cli": "22.3.4",
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "1.66.1",
+    "@types/markdown-it": "14.2.0",
+    "@types/node": "26.6.12",
+    "jsdom": "31.3.0",
+    "prettier": "3.10.3",
+    "typescript": "6.0.3",
+    "vitest": "5.1.2"
+  }
+}

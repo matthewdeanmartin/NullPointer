@@ -1,0 +1,1286 @@
+<a href="#main" class="skip">{{t('Skip to content')}}</a>
+<header>
+  <nav>
+    <a class="brand" routerLink="/"
+      ><svg viewBox="0 0 34 26" aria-hidden="true">
+        <path
+          d="M2 3h9v9H2z M6.500 7.500H25v7 M18 15h14 M21 19h8 M24 23h2"
+        /></svg
+      >NullPointer</a
+    >
+    <form class="searchbar" (ngSubmit)="searchAll()">
+      <input
+        name="term"
+        type="search"
+        [value]="search.term"
+        (input)="search.term=$any($event.target).value"
+        [attr.aria-label]="t('Search')"
+        [placeholder]="t('Search titles, answers, tags and private notes')"
+      />
+      <button [attr.aria-label]="t('Search')">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="10" cy="10" r="7" />
+          <path d="m15 15 6 6" />
+        </svg>
+      </button>
+    </form>
+    <select
+      class="mode"
+      [class.live]="provider!=='practice'"
+      [attr.aria-label]="t('Active mode')"
+      (change)="switchMode($event)"
+    >
+      @for(p of profiles;track p.id){
+      <option [selected]="active.id===p.id" [value]="p.id">
+        {{mode(p)}}{{p.model?'':' · '+t('Set up')}}
+      </option>
+      }
+    </select>
+    <a
+      routerLink="/profile"
+      class="icon"
+      [title]="t('Profile')"
+      [attr.aria-label]="t('Profile')"
+      ><svg viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="8" r="4.500" />
+        <path d="M4 21a8 8 0 0 1 16 0" /></svg
+    ></a>
+    <a
+      routerLink="/inbox"
+      class="icon"
+      [title]="t('Inbox')"
+      [attr.aria-label]="t('Inbox')+' '+unread"
+      ><svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M2 15 6 4h12l4 11v5H2z M2 14h6l1 3h6l1-3h6" /></svg
+      >@if(unread){<b>{{unread}}</b>}</a
+    >
+    <a
+      routerLink="/settings"
+      class="icon"
+      [title]="t('Settings')"
+      [attr.aria-label]="t('Settings')"
+      ><svg viewBox="0 0 24 24" aria-hidden="true">
+        <path
+          d="m9 4 1-2h4l1 2 2 1 2-1 2 3-1 3 2 1v3l-2 1 1 3-2 2-3-1-2 1-1 2h-3l-1-2-2-1-2 1-2-3 1-2-2-1v-4l2-1-1-2 2-3 2 1Z"
+        />
+        <circle cx="12" cy="12" r="3.5" /></svg
+    ></a>
+    <select
+      class="lang"
+      [attr.aria-label]="t('Language')"
+      [ngModel]="lang"
+      (ngModelChange)="switchLanguage($event)"
+    >
+      <option value="en">EN</option>
+      <option value="es">ES</option>
+    </select>
+  </nav>
+</header>
+<nav class="primary-nav" [attr.aria-label]="t('Sections')">
+  @for(n of nav;track n[0]){<a
+    [routerLink]="['/'+n[0]]"
+    [attr.aria-current]="page===n[0]?'page':null"
+    >{{t(n[1])}}</a
+  >}
+</nav>
+<div class="shell">
+  <main id="main">
+    @if(outdated()){
+    <p class="warning" role="alert">
+      {{t('NullPointer was updated, but an older copy is still running. Stop it
+      and start it again to use the new features.')}} @if(service()){<button
+        (click)="restart()"
+      >
+        {{t('Restart')}}</button
+      >}
+    </p>
+    } @if(error()){
+    <p class="warning" role="alert" tabindex="-1" id="error">{{error()}}</p>
+    } @if(notice()){
+    <p class="success" role="status" tabindex="-1" id="notice">{{notice()}}</p>
+    } @if(current();as q){
+    <div class="row crumbs">
+      <a routerLink="/">← {{t('Questions')}}</a
+      ><span>/</span>{{q.pointer||t('draft')}}
+      <div class="grow"></div>
+      <span role="status"
+        >{{t(saving()?'Saving…':dirty()?'Unsaved changes':'Saved
+        locally')}}</span
+      >
+      @if(!q.deleted){
+      <button
+        (click)="action({action:'bookmark',value:!q.bookmark})"
+        [attr.aria-pressed]="!!q.bookmark"
+      >
+        {{q.bookmark?'★':'☆'}} {{t('Bookmark')}}
+      </button>
+      }
+    </div>
+    @if(q.deleted){
+    <div class="warning row">
+      <span class="grow"
+        >{{t('This question is deleted.')}} {{date(q.deleted)}}</span
+      >
+      <button (click)="restore()">{{t('Restore')}}</button>
+      <button (click)="modal('Delete permanently')">
+        {{t('Delete permanently')}}
+      </button>
+    </div>
+    } @if(edit){
+    <h1>{{t(q.title?'Edit question':'Ask a question')}}</h1>
+    <div class="grid">
+      <form [formGroup]="form" (ngSubmit)="done()" class="card stack">
+        <div class="row">
+          <label class="grow"
+            >{{t('Pointer')}} *
+            <input
+              required
+              id="pointer"
+              formControlName="pointer"
+              list="pointers"
+              maxlength="80"
+              [placeholder]="t('Choose or type a topic')"
+          /></label>
+          <label
+            >{{t('Question type')}}<select formControlName="kind">
+              @for(k of kinds;track k){
+              <option [value]="k">{{t(k)}}</option>
+              }
+            </select></label
+          >
+        </div>
+        <label
+          >{{t('Title')}} *<input
+            required
+            id="title"
+            formControlName="title"
+            maxlength="400"
+            [placeholder]="t('What do you want to understand?')"
+        /></label>
+        <np-similar
+          [text]="form.controls.title.value"
+          [except]="q.id"
+          [lang]="lang"
+          [linked]="linked()"
+          (link)="action({action:'link',target:$event})"
+          (same)="same($event)"
+        />
+        <np-editor
+          formControlName="body"
+          [label]="t('Details')+' · Markdown'"
+          [rows]="11"
+          [lang]="lang"
+          [placeholder]="t('Include only what a stranger would need to help.')"
+        />
+        <label
+          >{{t('Tags')}}<input
+            formControlName="tags"
+            placeholder="sqlite, typescript"
+        /></label>
+        @if(draftWarning){
+        <div class="warning">
+          {{t('Possible sensitive text. Scanners can miss secrets.')}}
+          <button
+            type="button"
+            (click)="form.patchValue({body:redact(draft.body),title:redact(draft.title)})"
+          >
+            {{t('Redact title and body')}}
+          </button>
+        </div>
+        }
+        <div class="row">
+          <button type="button" class="primary" (click)="ask()">
+            {{t('Post and ask')}} {{active.name}}
+          </button>
+          <button>{{t('Post question')}}</button>
+          <div class="grow"></div>
+          <button type="button" class="link" (click)="remove()">
+            {{t('Delete')}}
+          </button>
+        </div>
+      </form>
+      <aside>
+        <ng-container [ngTemplateOutlet]="connect" />
+        <section>
+          <h2>{{t('Before you ask')}}</h2>
+          <p>{{t('Pick a topic and ask one focused question.')}}</p>
+          <p>
+            {{t('For debugging, show a minimal example, what happened and what
+            you expected.')}}
+          </p>
+          <p>
+            {{t('For comparisons, name your decision criteria. A clear concept
+            question can stand on its own.')}}
+          </p>
+          <p>{{t('Only text you choose to send leaves this notebook.')}}</p>
+        </section>
+      </aside>
+    </div>
+    }@else{
+    <div class="grid" [attr.inert]="q.deleted?'':null">
+      <div>
+        <div class="row">
+          <span class="pill">{{t(q.status)}}</span
+          ><small>{{t('Revision')}} {{q.version}} · {{date(q.updated)}}</small>
+          <button class="link" (click)="modal('Revision history')">
+            {{t('Revision history')}}
+          </button>
+        </div>
+        <h1 id="heading" tabindex="-1">{{q.title||t('Untitled draft')}}</h1>
+        <article [innerHTML]="markdown(q.body)"></article>
+        <div class="row">
+          @for(tag of q.tags;track tag){<button
+            class="usa-tag"
+            (click)="filterBy(tag)"
+          >
+            {{tag}}</button
+          >}
+          <div class="grow"></div>
+          <button (click)="edit=true;focus('title')">{{t('Edit')}}</button
+          ><button (click)="create(q.id)">{{t('Follow up')}}</button
+          ><button class="link" (click)="remove()">{{t('Delete')}}</button>
+        </div>
+        @for(link of q.links;track link.id){
+        <p>↗ <a [routerLink]="['/q',link.id]">{{link.title||t('draft')}}</a></p>
+        }
+        <ng-container
+          [ngTemplateOutlet]="comments"
+          [ngTemplateOutletContext]="{parent:null}"
+        />
+        <div class="row answersHead">
+          <h2>{{t('Answers')}} ({{q.count}})</h2>
+          <div class="grow"></div>
+          @if(q.count>1){<select
+            [attr.aria-label]="t('Sort answers')"
+            [(ngModel)]="answerSort"
+          >
+            <option value="best">{{t('What worked first')}}</option>
+            <option value="newest">{{t('Newest first')}}</option>
+            <option value="oldest">{{t('Oldest first')}}</option></select
+          >}
+        </div>
+        @for(p of answers;track p.id){
+        <article class="card" [id]="p.id" [class.accepted]="q.accepted===p.id">
+          <div class="row">
+            <strong>{{p.run?p.author:t('You')}}</strong
+            ><small
+              >{{date(p.created)}} · {{t('Revision')}} {{p.version}}</small
+            >
+            <a [routerLink]="['/q',q.id]" [fragment]="p.id">#{{number(p)}}</a>
+            @if(p.history.length){<small>{{t('edited')}}</small>}
+            @if(q.accepted===p.id){<span class="pill">✓ {{t('Accepted')}}</span
+            >}
+          </div>
+          <ng-container
+            [ngTemplateOutlet]="content"
+            [ngTemplateOutletContext]="{p}"
+          />
+          @if(runFor(p);as r){<small>{{r.provider}} · {{r.model}}</small>}
+          <div class="row actions">
+            <button
+              [attr.aria-pressed]="p.vote===1"
+              (click)="action({action:'vote',answer:p.id,value:p.vote===1?0:1})"
+            >
+              {{t('Helped')}}</button
+            ><button
+              [attr.aria-pressed]="p.vote===-1"
+              (click)="action({action:'vote',answer:p.id,value:p.vote===-1?0:-1})"
+            >
+              {{t("Didn't help")}}
+            </button>
+            @if(!p.run&&editing!==p.id){<button
+              (click)="editing=p.id;text['edit']=p.body"
+            >
+              {{t('Edit')}}</button
+            >}<button
+              (click)="action({action:'accept',answer:q.accepted===p.id?null:p.id})"
+            >
+              {{t(q.accepted===p.id?'Unaccept':'Accept')}}
+            </button>
+            <button (click)="outcomeFor=p.id;note='';modal('Record outcome')">
+              {{t('Record outcome')}}
+            </button>
+            <button class="link" (click)="remove(p.id)">{{t('Delete')}}</button>
+          </div>
+          @for(o of q.outcomes;track $index){@if(o.answer===p.id){
+          <p class="inset">
+            <b>{{t(o.result)}}</b> · {{date(o.created)}} · {{o.environment}}<br />{{o.note}}
+          </p>
+          }}
+          <ng-container
+            [ngTemplateOutlet]="comments"
+            [ngTemplateOutletContext]="{parent:p.id}"
+          />
+        </article>
+        } @if(deletedPosts.length){
+        <p>
+          <button class="link" (click)="modal('Deleted replies')">
+            {{t('Deleted replies')}} ({{deletedPosts.length}})
+          </button>
+        </p>
+        }
+        <np-editor
+          [label]="t('Your answer')+' · Markdown'"
+          [lang]="lang"
+          [(ngModel)]="text['answer']"
+        />
+        <button
+          (click)="post('answer','answer')"
+          [disabled]="!text['answer']?.trim()"
+        >
+          {{t('Post answer')}}
+        </button>
+      </div>
+      <aside>
+        <section class="stack">
+          <h2>{{t('Who can help')}}</h2>
+          @for(p of helpers;track p.id){
+          <div class="row helper">
+            <div class="grow">
+              <b>{{p.name}}</b><br /><small
+                >{{working(p.id)?t('Reading the thread…'):p.model||t('Not
+                configured')}}</small
+              >
+            </div>
+            @if(working(p.id);as r){<button (click)="cancel(r.key)">
+              {{t('Stop')}}</button
+            >}@else{<button
+              [class.primary]="p.id===active.id"
+              [attr.aria-label]="t(p.model?'Ask':'Set up')+' '+p.name"
+              (click)="ask(p)"
+            >
+              {{t(p.model?'Ask':'Set up')}}</button
+            >}
+          </div>
+          }
+          <small
+            >{{t('They read the whole thread. Reply to one in a comment, or name
+            anyone with @, and they get another turn.')}}</small
+          >
+          <a routerLink="/users">{{t('Add or change voices')}}</a>
+          <ng-container [ngTemplateOutlet]="connect" />
+          @if(q.count>1){
+          <h3>{{t('Compare answers')}}</h3>
+          @for(a of posts('answer');track a.id){<label
+            ><input
+              type="checkbox"
+              [checked]="candidates.includes(a.id)"
+              (change)="toggle(candidates,a.id)"
+            />
+            #{{number(a)}} {{a.run?a.author:t('You')}}</label
+          >}
+          <button
+            [disabled]="candidates.length<2||candidates.length>5"
+            (click)="judge()"
+          >
+            {{t('Preview judge request')}}
+          </button>
+          }
+        </section>
+        <section>
+          <h2>{{t('Activity')}}</h2>
+          <div aria-live="polite">
+            @for(r of q.runs;track r.key){
+            <div class="event">
+              <b>{{t(r.purpose)}} · {{t(r.state)}}</b><br /><small
+                >{{r.persona?.name||r.model}} · {{t('Revision')}} {{r.version}}
+                · {{date(r.created)}}</small
+              >
+              @if(r.error){
+              <p class="warning">{{t(r.error)}}</p>
+              } @if(r.state==='running'){<button (click)="cancel(r.key)">
+                {{t('Cancel')}}</button
+              >} @else{
+              @if(r.state!=='done'&&r.purpose==='turn'&&r.persona){<button
+                (click)="ask(r.persona)"
+              >
+                {{t('Ask again')}}</button
+              >}
+              <button class="link" (click)="detail=r;modal('Details')">
+                {{t('Details')}}
+              </button>
+              }
+            </div>
+            }
+          </div>
+        </section>
+      </aside>
+    </div>
+    <ng-template #content let-p="p">
+      @if(editing===p.id){<np-editor
+        [label]="t('Edit')"
+        [lang]="lang"
+        [(ngModel)]="text['edit']"
+      /><button (click)="action({action:'edit',post:p.id,body:text['edit']})">
+        {{t('Save')}}
+      </button>
+      <button (click)="editing=''">{{t('Cancel')}}</button>} @else{
+      @if(sensitive(p.body)){<small class="warning"
+        >{{t('Possible sensitive text. Scanners can miss secrets.')}}</small
+      >}
+      <div [innerHTML]="markdown(p.body)"></div>
+      @if(p.history.length){
+
+      <button
+        class="link"
+        (click)="past=[...p.history,p.body].reverse();modal('Edit history')"
+      >
+        {{t('Edit history')}}
+      </button>
+      }}
+    </ng-template>
+    <ng-template #comments let-parent="parent">
+      <div class="comments">
+        @for(c of posts('comment',parent);track c.id){
+        <div class="event" [id]="c.id">
+          <small
+            >{{c.run?c.author:t('You')}} · {{date(c.created)}} ·
+            {{t('Revision')}} {{c.version}}</small
+          >
+          <ng-container
+            [ngTemplateOutlet]="content"
+            [ngTemplateOutletContext]="{p:c}"
+          />
+          <div class="row">
+            <button (click)="includeComment(c)">{{t('Add to question')}}</button
+            >@if(!c.run&&editing!==c.id){<button
+              (click)="editing=c.id;text['edit']=c.body"
+            >
+              {{t('Edit')}}</button
+            >}
+            <button class="link" (click)="remove(c.id)">{{t('Delete')}}</button>
+          </div>
+        </div>
+        }
+        <div class="row">
+          <textarea
+            class="grow"
+            rows="2"
+            [attr.aria-label]="t('Add a comment')"
+            [placeholder]="t('Reply, or use @ and a name')"
+            [(ngModel)]="text[parent||'comment']"
+            (keydown.control.enter)="post(parent||'comment','comment',parent)"
+          ></textarea>
+          <button
+            (click)="post(parent||'comment','comment',parent)"
+            [disabled]="!text[parent||'comment']?.trim()"
+          >
+            {{t('Comment')}}
+          </button>
+        </div>
+        @if(reaches(text[parent||'comment'],parent);as names){<small
+          role="status"
+          >{{t('Goes to')}} {{names}}</small
+        >}
+      </div>
+    </ng-template>
+    } } @else if(loaded()){@switch(page){ @case('tags'){
+    <h1>{{t('Tags')}}</h1>
+    <p>{{t('Choose a tag to see related questions on Home.')}}</p>
+    <div class="row filters">
+      <input
+        type="search"
+        class="tagFilter"
+        [placeholder]="t('Filter by tag name')"
+        [attr.aria-label]="t('Filter by tag name')"
+        [(ngModel)]="tagTerm"
+        (ngModelChange)="tagPage=0"
+      />
+      <small role="status">{{matchingTags.length}} {{t('Tags')}}</small>
+      <div class="grow"></div>
+      <div class="segments">
+        @for(key of ['Popular','Name','New'];track key){<button
+          [attr.aria-pressed]="tagSort===key"
+          (click)="tagSort=key;tagPage=0"
+        >
+          {{t(key)}}</button
+        >}
+      </div>
+    </div>
+    <div class="tiles">
+      @for(tag of matchingTags.slice(tagPage*36,tagPage*36+36);track tag.tag){
+      <article class="tile">
+        <div class="row">
+          <a
+            class="usa-tag"
+            routerLink="/"
+            [queryParams]="{tag:tag.tag}"
+            (click)="filterBy(tag.tag)"
+            >{{tag.tag}}</a
+          >
+          <div class="grow"></div>
+          <button class="link" (click)="editTag(tag)">{{t('Edit')}}</button>
+        </div>
+        <p>{{tag.description||tag.example||t('No description yet.')}}</p>
+        @if(aliases(tag.tag).length){<small
+          >{{t('Also')}}: {{aliases(tag.tag).join(', ')}}</small
+        >}
+        <div class="row">
+          <small>{{tag.total}} {{t('Questions')}}</small>
+          <div class="grow"></div>
+          <small>{{tag.week}} {{t('updated this week')}}</small>
+        </div>
+      </article>
+      }@empty{
+      <p>{{t('No matching tags')}}</p>
+      }
+    </div>
+    <div class="row">
+      @if(tagPage){<button (click)="tagPage=tagPage-1">{{t('Previous')}}</button
+      >}@if(matchingTags.length>(tagPage+1)*36){<button
+        (click)="tagPage=tagPage+1"
+      >
+        {{t('Next')}}</button
+      >}
+    </div>
+    } @case('help'){<np-help [lang]="lang" />} @case('users'){
+    <div class="row">
+      <h1>{{t('Voices')}}</h1>
+      <div class="grow"></div>
+      <button class="primary" (click)="configure(profiles[1],true)">
+        {{t('Add voice')}}
+      </button>
+    </div>
+    <p>
+      {{t('Give a model a name and a character card. Its instructions are
+      included in each request you preview.')}}
+    </p>
+    <div class="tiles">
+      <article class="tile">
+        <h2><a routerLink="/profile">{{t('You')}}</a></h2>
+        <p>{{points}} {{t('points')}} · {{earned}} {{t('badges')}}</p>
+      </article>
+      @for(p of profiles;track p.id){
+      <article class="tile">
+        <h2>{{p.name}}</h2>
+        <small
+          >{{providerName(p.provider)}} · {{p.model||t('Not configured')}}
+          {{appState(p)?' · '+t(appState(p)):''}}</small
+        >
+        <p>
+          {{p.card||t(p.provider==='practice'?'Offline simulator':'Default
+          voice')}}
+        </p>
+        <div class="row">
+          @if(p.id===active.id){<span class="pill">✓ {{t('Active')}}</span
+          >}@else if(p.model){<button (click)="select(p.id)">
+            {{t('Use')}}</button
+          >} @if(p.provider!=='practice'){<button (click)="configure(p)">
+            {{t(p.model?'Edit':'Set up')}}
+          </button>
+          <button class="link" (click)="configure(p,true)">
+            {{t('Add character')}}</button
+          >}
+        </div>
+      </article>
+      }
+    </div>
+    } @case('settings'){
+    <h1>{{t('Settings')}}</h1>
+    <div class="grid">
+      <div class="stack">
+        <h2 id="models">{{t('Models')}}</h2>
+        <div class="segments">
+          @for(p of builtIn;track p.id){<button
+            (click)="configure(p)"
+            [attr.aria-pressed]="config.id===p.id"
+          >
+            {{p.name}}</button
+          >}
+        </div>
+        <ng-container [ngTemplateOutlet]="configuration" />
+        <h2 id="prompts">{{t('Prompts and rubrics')}}</h2>
+        <p>
+          {{t('Voices are told this before each turn, along with their character
+          card and short fixed steps for using the site. Details under Activity
+          shows the full text.')}}
+        </p>
+        <np-prompts [lang]="lang" />
+      </div>
+      <aside>
+        <section>
+          <h2>{{t('Active mode')}}</h2>
+          <p>{{mode(active)}} · {{model}}</p>
+          @if(provider!=='practice'){<button (click)="select('practice')">
+            {{t('Use practice mode')}}</button
+          >}
+          <p>
+            <a routerLink="/users"
+              >{{t('Voices')}} · {{t('Character cards')}}</a
+            >
+          </p>
+        </section>
+        <section>
+          <h2>{{t('Publishing')}}</h2>
+          <a routerLink="/publish">{{t('Publish your site')}} →</a>
+        </section>
+        <section class="stack">
+          <h2 id="maintenance">{{t('Maintenance')}}</h2>
+          <button (click)="utility('backup')">{{t('Back up database')}}</button>
+          <button (click)="utility('rebuild')">{{t('Rebuild search')}}</button>
+          @if(service()){<button (click)="restart()">{{t('Restart')}}</button>
+          <small>{{t('NullPointer starts when you sign in to Windows.')}}</small
+          >}@else{<button (click)="utility('shutdown')">
+            {{t('Shut down')}}</button
+          >}
+        </section>
+      </aside>
+    </div>
+    } @case('publish'){
+    <a routerLink="/settings">← {{t('Settings')}}</a>
+    <h1>{{t('Publish your site')}}</h1>
+    <p>
+      {{t('One export includes the latest submitted version of every question,
+      all answers and tags. Draft edits, comments, notes and model identities
+      stay private.')}}
+    </p>
+    <p>
+      {{t('Review every page before approval. Only the local export changes.')}}
+    </p>
+    <fieldset [disabled]="rendering()" class="stack">
+      <label
+        >{{t('Pages destination')}}<input
+          [(ngModel)]="base"
+          (ngModelChange)="site=undefined"
+          placeholder="https://username.github.io/repository/"
+      /></label>
+      <div class="segments">
+        <button
+          [attr.aria-pressed]="!withdraw"
+          (click)="withdraw=false;site=undefined"
+        >
+          {{t('Whole site')}} ({{slugs.length}})
+        </button>
+        <button
+          [attr.aria-pressed]="withdraw"
+          (click)="withdraw=true;site=undefined"
+        >
+          {{t('Withdraw site')}}
+        </button>
+      </div>
+      @if(withdraw){
+      <p class="warning">
+        {{t('Git history, caches and external copies may persist.')}}
+      </p>
+      } @else if(copies[slug];as c){
+      <label
+        >{{t('Review public text')}}<select [(ngModel)]="slug">
+          @for(s of slugs;track s){
+          <option [value]="s">{{$index+1}}. {{copies[s].title}}</option>
+          }
+        </select></label
+      >
+      <label
+        >{{t('Title')}}<input
+          [(ngModel)]="c.title"
+          (ngModelChange)="site=undefined"
+      /></label>
+      <label
+        >{{t('Details')}}<textarea
+          rows="5"
+          [(ngModel)]="c.body"
+          (ngModelChange)="site=undefined"
+        ></textarea>
+      </label>
+      <label
+        >{{t('Public tags')}}<input
+          [ngModel]="c.tags.join(', ')"
+          (change)="editPublicTags($event,c)"
+      /></label>
+      @for(a of c.answers;track $index){<label
+        >{{t('Answer')}} {{$index+1}}<textarea
+          rows="4"
+          [(ngModel)]="c.answers[$index]"
+          (ngModelChange)="site=undefined"
+        ></textarea></label
+      >} }@else{
+      <p>{{t('No submitted questions yet.')}}</p>
+      }
+      <div>
+        <button
+          class="primary"
+          [disabled]="!base||(!withdraw&&!slugs.length)"
+          (click)="publish()"
+        >
+          {{t('Build Hugo preview')}}
+        </button>
+      </div>
+    </fieldset>
+    @if(rendering()){
+    <p role="status">{{t('Building public site…')}}</p>
+    } @if(site;as output){
+    <p>{{output.url}}</p>
+    @if(output.sensitive){
+    <p class="warning">
+      {{t('Possible sensitive text. Scanners can miss secrets.')}}
+    </p>
+    }
+    <div class="row">
+      <label class="grow"
+        >{{t('Inspect all files')}}<select [(ngModel)]="file">
+          @for(f of files();track f){
+          <option>{{f}}</option>
+          }
+        </select></label
+      >
+      <button (click)="modal('File changes')">{{t('File changes')}}</button
+      ><button (click)="modal('Source')">{{t('Source')}}</button>
+    </div>
+    @if(rendered){
+    <article class="card" [innerHTML]="rendered"></article>
+    }@else{
+    <pre>{{output.files[file]}}</pre>
+    }
+    <button class="primary" [disabled]="rendering()" (click)="publish(true)">
+      {{t('Approve and export locally')}}
+    </button>
+    }} @case('profile'){
+    <h1>{{t('Your profile')}}</h1>
+    <label
+      >{{t('About you')}}<textarea
+        rows="5"
+        maxlength="4000"
+        [(ngModel)]="about"
+        [placeholder]="t('Your system, tools and experience. For example: Windows 11, Python 3.12, new to SQL.')"
+      ></textarea>
+    </label>
+    <small
+      >{{t('Voices can read this, like a profile on any question
+      site.')}}</small
+    >
+    <p>
+      <button class="primary" (click)="saveAbout()">{{t('Save')}}</button>
+    </p>
+    <h2>{{points}} {{t('points')}} · {{earned}} {{t('badges')}}</h2>
+    <p>
+      {{t('5 points per submitted question, 10 per personal answer, 15 per
+      verified question.')}}
+    </p>
+    @for(b of badges;track b[0]){
+    <p>
+      <span [class.gold]="b[1]">●</span> {{t(b[0])}} · {{b[1]}}
+      {{t(b[1]?'Earned':'Not earned')}}
+    </p>
+    } } @case('inbox'){
+    <div class="row">
+      <h1>{{t('Inbox')}}</h1>
+      <button (click)="markRead()" [disabled]="!unread">
+        {{t('Mark all read')}}
+      </button>
+    </div>
+    @for(i of inbox;track i.id){
+    <article class="event">
+      <small>{{i.seq>read?'● ':''}}{{i.author}} · {{date(i.created)}}</small>
+      <h2><a [routerLink]="['/q',i.q]" [fragment]="i.id">{{i.title}}</a></h2>
+      <p>{{i.body.slice(0,200)}}</p>
+    </article>
+    }@empty{
+    <p>{{t('No model replies yet.')}}</p>
+    } } @default{
+    <div class="grid">
+      <div>
+        <div class="row titlebar">
+          <h1>{{t(page==='saved'?'Saved':'Questions')}}</h1>
+          <span class="total">{{filtered.length}}</span>
+          <div class="grow"></div>
+          <button class="primary" (click)="create()">
+            {{t('Ask a question')}}
+          </button>
+        </div>
+        @if(search.tag){
+        <div class="badgeInfo">
+          <div class="row">
+            <button
+              class="usa-tag"
+              [attr.aria-label]="t('Remove')+' '+search.tag"
+              (click)="filterBy()"
+            >
+              {{search.tag}} ×
+            </button>
+            @if(selectedTag;as tag){<small
+              >{{tag.total}} {{t('Questions')}}</small
+            ><button class="link" (click)="editTag(tag)">
+              {{t('Edit tag')}}</button
+            >}
+          </div>
+          @if(selectedTag;as info){
+          <p>{{info.description||info.example}}</p>
+          }
+        </div>
+        }
+        <div class="row filters">
+          @if(page!=='saved'){
+          <select
+            [attr.aria-label]="t('Filter')"
+            [(ngModel)]="search.filter"
+            (change)="search.page=0"
+          >
+            @for(f of filters;track f){
+            <option [value]="f">{{t(f)}}</option>
+            }
+          </select>
+          }
+          <select
+            [attr.aria-label]="t('Pointer')"
+            [(ngModel)]="search.pointer"
+            (change)="search.page=0"
+          >
+            <option value="">{{t('All Pointers')}}</option>
+            @for(p of pointers;track p){
+            <option>{{p}}</option>
+            }
+          </select>
+          <label
+            ><input
+              type="checkbox"
+              [(ngModel)]="search.literal"
+              (change)="reload()"
+            />
+            {{t('Literal search')}}</label
+          >
+          <div class="grow"></div>
+          <select
+            [attr.aria-label]="t('Sort questions')"
+            [(ngModel)]="search.sort"
+            (change)="search.page=0"
+          >
+            <option value="">
+              {{t(search.term?'Best match':'Recently changed')}}
+            </option>
+            @if(search.term){
+            <option value="updated">{{t('Recently changed')}}</option>
+            }
+            <option value="newest">{{t('Newest first')}}</option>
+            <option value="viewed">{{t('Recently viewed')}}</option>
+            <option value="answers">{{t('Most answers')}}</option>
+          </select>
+        </div>
+        @if(problems.length){
+        <p class="warning" role="status">
+          {{t('Not a search filter:')}} {{problems.join(', ')}}
+          <a routerLink="/help" fragment="search">{{t('Search help')}}</a>
+        </p>
+        }@else if(search.term){
+        <p>
+          <small
+            >{{t('Narrow it with')}} <code>[tag]</code> <code>is:verified</code>
+            <code>"exact phrase"</code> <code>-word</code> ·
+            <a routerLink="/help" fragment="search">{{t('Search help')}}</a>
+            @if(deletedCount&&search.term==='is:deleted'){ ·
+            <button class="link" (click)="search.term='';reload()">
+              {{t('Back to all questions')}}</button
+            >}</small
+          >
+        </p>
+        }
+        <div class="collection">
+          @for(item of filtered.slice(search.page*15,search.page*15+15);track
+          item.id){
+          <article class="listing">
+            <h2>
+              <a
+                [routerLink]="['/q',item.id]"
+                [fragment]="item.hit"
+                (click)="remember()"
+                >{{item.title||t('Untitled draft')}}</a
+              >
+            </h2>
+            <p>{{excerpt(item.body)}}</p>
+            <div class="row">
+              <span class="evidence" [class.proved]="item.verified"
+                >{{item.verified?'✓ '+t('verified'):t(item.status)}}</span
+              >
+              <small
+                >{{item.count}} {{t(item.count===1?'Answer':'Answers')}}
+                {{item.accepted?' · '+t('Accepted'):''}} {{item.bookmark?' ·
+                '+t('Saved'):''}} {{item.published?' ·
+                '+t('published'):''}}</small
+              >
+              @for(tag of item.tags;track tag){<button
+                class="usa-tag"
+                (click)="filterBy(tag)"
+              >
+                {{tag}}</button
+              >}
+              <div class="grow"></div>
+              <small>{{item.pointer}} · {{date(item.updated)}}</small>
+            </div>
+          </article>
+          }@empty{
+          <div class="empty">
+            <span aria-hidden="true">↗</span>
+            <h2>{{t('No questions here yet')}}</h2>
+            <p>
+              {{t('Write a focused question. Keep the solution you tested.')}}
+            </p>
+            <button class="primary" (click)="create()">
+              {{t('Ask a question')}}
+            </button>
+          </div>
+          }
+          <div class="row">
+            @if(search.page){<button (click)="search.page=search.page-1">
+              {{t('Previous')}}</button
+            >}@if(filtered.length>(search.page+1)*15){<button
+              (click)="search.page=search.page+1"
+            >
+              {{t('Next')}}</button
+            >}
+          </div>
+          @if(deletedCount&&search.term!=='is:deleted'){
+          <p>
+            <button class="link" (click)="showDeleted()">
+              {{t('Deleted questions')}} ({{deletedCount}})
+            </button>
+          </p>
+          }
+        </div>
+      </div>
+      <aside>
+        <ng-container [ngTemplateOutlet]="connect" />
+        <section>
+          <h2>{{t('Pointers')}}</h2>
+          @for(p of pointers.slice(0,8);track p){<button
+            class="topic link"
+            [attr.aria-pressed]="search.pointer===p"
+            (click)="filterBy('',p)"
+          >
+            {{p}}</button
+          >}
+        </section>
+        <section>
+          <h2>{{t('Popular tags')}}</h2>
+          @for(tag of labels.slice(0,10);track tag.tag){<button
+            class="usa-tag"
+            (click)="filterBy(tag.tag)"
+          >
+            {{tag.tag}}</button
+          >}
+          <p><a routerLink="/tags">{{t('All tags')}} →</a></p>
+        </section>
+        <section>
+          <h2>{{t('Inbox')}}</h2>
+          @for(i of inbox.slice(0,3);track i.id){
+          <p>
+            <a [routerLink]="['/q',i.q]" [fragment]="i.id">{{i.title}}</a
+            ><br /><small>{{i.author}}</small>
+          </p>
+          }@empty{<small>{{t('No model replies yet.')}}</small>}
+        </section>
+      </aside>
+    </div>
+    }}}
+    <datalist id="pointers">
+      @for(p of pointers;track p){
+      <option [value]="p"></option>
+      }
+    </datalist>
+    <ng-template #connect>
+      @if(provider==='practice'){
+      <section class="connect">
+        <h2>{{t('Get real answers')}}</h2>
+        <p>
+          {{t('You are using the offline simulator. Connect an app you already
+          have.')}}
+        </p>
+        <div class="row">
+          <a
+            class="button primary"
+            routerLink="/settings"
+            [queryParams]="{model:'claude'}"
+            >{{t('Connect Claude')}}</a
+          ><a
+            class="button"
+            routerLink="/settings"
+            [queryParams]="{model:'codex'}"
+            >{{t('Connect Codex')}}</a
+          >
+        </div>
+      </section>
+      }
+    </ng-template>
+    <ng-template #configuration>
+      <div class="stack">
+        @if(custom){
+        <label
+          >{{t('Display name')}}<input [(ngModel)]="config.name" maxlength="80"
+        /></label>
+        <label
+          >{{t('Provider')}}<select
+            [attr.aria-label]="t('Provider')"
+            [ngModel]="config.provider"
+            (ngModelChange)="changeBackend($event)"
+          >
+            @for(p of builtIn;track p.id){
+            <option [value]="p.provider">{{providerName(p.provider)}}</option>
+            }
+          </select></label
+        >
+        } @if(isCli(config.provider)){<np-connection
+          [id]="config.provider"
+          [lang]="lang"
+        />}@else if(config.provider==='openrouter'){
+        <label
+          >{{t('OpenRouter API key')}}<input
+            type="password"
+            autocomplete="off"
+            [(ngModel)]="key"
+            placeholder="sk-or-…"
+        /></label>
+        <div class="row">
+          <button [disabled]="!key.trim()" (click)="credential()">
+            {{t('Save key')}}</button
+          ><button (click)="credential(true)">{{t('Forget')}}</button>
+          <small
+            >{{t(hasKey===true?'Key saved':hasKey===false?'No key saved':'OS
+            credential store')}}</small
+          >
+        </div>
+        }@else{<small
+          >{{t('Use a trusted local model with cloud features
+          disabled.')}}</small
+        >}
+        <div class="row">
+          <label class="grow"
+            >{{t('Model ID')}}<input
+              list="modelIds"
+              [ngModel]="config.model"
+              (ngModelChange)="setModel($event)"
+              [placeholder]="config.provider==='ollama'?'llama3.2':''"
+          /></label>
+          <button (click)="discover()">
+            {{t('Fetch models from')}} {{providerName(config.provider)}}
+          </button>
+        </div>
+        <datalist id="modelIds">
+          @for(m of models;track m.id){
+          <option [value]="m.id"></option>
+          }
+        </datalist>
+        @if(config.provider==='openrouter'){<label
+          >{{t('Host')}}<input
+            [(ngModel)]="config.route"
+            [placeholder]="t('Any host OpenRouter picks')" /></label
+        ><small
+          >{{t('The company that runs the model. OpenRouter calls this the
+          provider route. With a host set, requests never go anywhere else. API
+          charges may apply.')}}</small
+        >} @if(models.length){<small>{{models.length}} {{t('Models')}}</small>}
+        @if(config.provider!=='ollama'){<label
+          >{{t('Effort')}}<select [(ngModel)]="config.effort">
+            <option value="">{{t('Model default')}}</option>
+            <option value="low">{{t('Low: faster')}}</option>
+            <option value="medium">{{t('Medium')}}</option>
+            <option value="high">{{t('High: slower, uses more')}}</option>
+          </select></label
+        >}
+        <label
+          >{{t('Character card')}}<textarea
+            rows="4"
+            maxlength="6000"
+            [placeholder]="t('Describe expertise, tone and how to ask for clarification.')"
+            [(ngModel)]="config.card"
+          ></textarea>
+        </label>
+        <small
+          >{{t('The character card goes to the provider with every
+          request.')}}</small
+        >
+        <div>
+          <button
+            class="primary"
+            (click)="saveProfile()"
+            [disabled]="!config.name.trim()||!config.model.trim()"
+          >
+            {{t('Save & activate')}}
+          </button>
+        </div>
+      </div>
+    </ng-template>
+    <dialog id="popup" aria-labelledby="dialogTitle" (close)="panel=''">
+      <div class="row">
+        <h2 id="dialogTitle">
+          {{t(panel==='configuration'?'Configure user':panel)}}
+        </h2>
+        <div class="grow"></div>
+        <button (click)="close()" [attr.aria-label]="t('Close')">✕</button>
+      </div>
+      @if(panel&&error()){
+      <p role="alert" class="warning">{{error()}}</p>
+      } @if(panel&&notice()){
+      <p role="status" class="success">{{notice()}}</p>
+      } @switch(panel){ @case('Record outcome'){
+      <div class="stack inset">
+        <label
+          >{{t('Result')}}<select [(ngModel)]="result">
+            @for(r of ['worked','partial','failed'];track r){
+            <option [value]="r">{{t(r)}}</option>
+            }
+          </select></label
+        >
+        <label>{{t('Environment')}}<input [(ngModel)]="environment" /></label
+        ><label
+          >{{t('What happened')}}<textarea [(ngModel)]="note"></textarea>
+        </label>
+        <small
+          >{{t('Voices can read this. If it did not work, the voice that wrote
+          the answer gets a turn to fix it. It is never published.')}}</small
+        >
+        <div>
+          <button (click)="outcome()">{{t('Save')}}</button>
+          <button (click)="close()">{{t('Cancel')}}</button>
+        </div>
+      </div>
+      } @case('configuration'){<ng-container
+        [ngTemplateOutlet]="configuration"
+      />} @case('Delete permanently'){@if(current();as q){
+      <p>
+        {{t('This removes the question, its answers, comments, notes, history
+        and images. It cannot be undone. Backups you made earlier still contain
+        it.')}}
+      </p>
+      @if(q.published){
+      <p class="warning">
+        {{t('This question is in your exported site. Export the site again
+        without it first.')}}
+      </p>
+      }
+      <div class="row">
+        <button class="danger" [disabled]="!!q.published" (click)="purge()">
+          {{t('Delete permanently')}}
+        </button>
+        <button (click)="close()">{{t('Cancel')}}</button>
+      </div>
+      }} @case('Deleted replies'){@for(p of deletedPosts;track p.id){
+      <article class="event">
+        <small>{{p.run?p.author:t('You')}} · {{date(p.created)}}</small>
+        <div [innerHTML]="markdown(p.body)"></div>
+        <button (click)="restore(p.id)">{{t('Restore')}}</button>
+      </article>
+      }@empty{
+      <p>{{t('Nothing deleted here.')}}</p>
+      }} @case('Revision history'){@if((current()?.revisions?.length??0)>1){
+      <div class="segments">
+        <button [attr.aria-pressed]="!fullHistory" (click)="fullHistory=false">
+          {{t('Changes')}}</button
+        ><button [attr.aria-pressed]="fullHistory" (click)="fullHistory=true">
+          {{t('Full text')}}
+        </button>
+      </div>
+      } @for(v of current()?.revisions;track v.version;let i=$index;let
+      first=$last){
+      <article class="event">
+        <small>{{t('Revision')}} {{v.version}} · {{date(v.created)}}</small>
+        @if(first||fullHistory){
+        <h3>{{v.title}}</h3>
+        <small>{{v.pointer}} · {{v.tags.join(', ')}}</small>
+        <div [innerHTML]="markdown(v.body)"></div>
+        }@else{@for(c of revisionChanges(i);track c.field){
+        <h3>{{t(c.field)}}</h3>
+        <np-changes [before]="c.before" [after]="c.after" [lang]="lang" />
+        }@empty{<small>{{t('No change')}}</small>}}
+      </article>
+      }} @case('Edit history'){@for(text of past;track $index){
+      <article class="event">
+        @if($last){<small>{{t('Original')}}</small>
+        <pre>{{text}}</pre>
+        }@else{<small>{{t($first?'Latest edit':'Earlier edit')}}</small>
+        <np-changes [before]="past[$index+1]" [after]="text" [lang]="lang" />}
+      </article>
+      }} @case('Edit tag'){@if(editingTag;as tag){<label
+        >{{tag.tag}} · {{t('Description')}}<textarea
+          rows="6"
+          maxlength="2000"
+          [(ngModel)]="tag.description"
+        ></textarea></label
+      ><button class="primary" (click)="saveTag()">{{t('Save')}}</button>
+      <h3>{{t('Merge into another tag')}}</h3>
+      <p>
+        {{t('Every question moves to the other tag. This name keeps working in
+        search and in new questions.')}}
+      </p>
+      <div class="row">
+        <label class="grow"
+          >{{t('Other tag')}}<input list="tagNames" [(ngModel)]="mergeInto"
+        /></label>
+        <button
+          [disabled]="!mergeInto.trim()||mergeInto.trim().toLowerCase()===tag.tag"
+          (click)="mergeTag()"
+        >
+          {{t('Merge')}}
+        </button>
+      </div>
+      <datalist id="tagNames">
+        @for(l of labels;track l.tag){
+        <option [value]="l.tag"></option>
+        }
+      </datalist>
+      @for(alias of aliases(tag.tag);track alias){
+      <p>
+        {{alias}} → {{tag.tag}}
+        <button class="link" (click)="separate(alias)">
+          {{t('Stop using as a synonym')}}
+        </button>
+      </p>
+      }}} @case('Source'){
+      <pre>{{site?.files?.[file]}}</pre>
+      } @case('File changes'){
+      <pre>{{site?.changes|json}}</pre>
+      } @case('Details'){@if(detail;as r){
+      <p>
+        {{r.persona?.name}} · {{r.provider}} · {{r.model}} · {{date(r.created)}}
+      </p>
+      @if(record(r);as done){
+      <p>{{t('Every step it took, in order. This is all it could see.')}}</p>
+      @for(c of done.calls;track $index){
+      <h3>{{$index+1}}. {{c.tool}}</h3>
+      <pre tabindex="0">{{c.input|json}}</pre>
+      <pre tabindex="0">{{c.output}}</pre>
+      }@empty{
+      <p>{{t('It did not use the site.')}}</p>
+      }
+      <h3>{{t('What it was told')}}</h3>
+      <pre tabindex="0">
+{{done.opening}}
+
+{{done.system}}</pre>
+      <small>{{r.usage}}</small>
+      }@else{
+      <pre>{{r.result}} {{r.usage}}</pre>
+      } @for(id of r.candidates;track id){<a
+        [routerLink]="['/q',current()?.id]"
+        [fragment]="id"
+        (click)="close()"
+        >{{t('Candidate')}} {{$index+1}} </a
+      >} }} @case('Confirm request'){@if(preview;as pv){
+      <p>{{pv.spec.persona?.name}} · {{pv.endpoint}} · {{pv.spec.model}}</p>
+      @if(pv.spec.provider==='openrouter'){
+      <p>
+        {{t('One call, up to 2048 output tokens. No spending cap.')}}
+        {{price?t('USD per input / output token')+' '+price?.input+' /
+        '+price?.output:t('Price unknown')}}
+      </p>
+      } @if(isCli(pv.spec.provider)){
+      <p>
+        {{t('Counts toward the account the installed app is signed in to.')}}
+      </p>
+      } @if(pv.addition){
+      <p class="warning">{{t(pv.addition)}}</p>
+      } @if(pv.images){
+      <p class="warning">
+        {{t('Images are not sent. The model gets only their descriptions.')}}
+      </p>
+      } @if(pv.sensitive){
+      <p class="warning">
+        {{t('Possible sensitive text. Scanners can miss secrets.')}}
+      </p>
+      }
+      <pre>{{pv.payload|json}}</pre>
+      <button class="primary" [disabled]="busy()" (click)="send()">
+        {{t('Send request')}}
+      </button>
+      <button (click)="close()">{{t('Cancel')}}</button>
+      }} }
+    </dialog>
+  </main>
+</div>

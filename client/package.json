@@ -1,0 +1,19 @@
+{
+  "name": "@nullpointer/client",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@angular/common": "22.3.4",
+    "@angular/compiler": "22.3.4",
+    "@angular/core": "22.3.4",
+    "@angular/forms": "22.3.4",
+    "@angular/platform-browser": "22.3.4",
+    "@angular/router": "22.3.4",
+    "@uswds/uswds": "3.14.0",
+    "diff": "9.0.0",
+    "highlight.js": "11.13.0",
+    "markdown-it": "15.2.0",
+    "rxjs": "7.8.2",
+    "tslib": "2.9.1"
+  }
+}
