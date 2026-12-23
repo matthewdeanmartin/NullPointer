@@ -122,10 +122,14 @@ function name() {
 }
 async function start() {
   await until(false, 20);
-  const r = schtasks("/Run", "/TN", task);
-  if (r.status) throw Error(r.stderr.trim());
-  if (!(await until(true, 30)))
-    throw Error("It did not start. See " + join(profile(), "service.log"));
+  // The port closes a moment before Windows sees the old task end. Until then
+  // it accepts a request to start and ignores it, so ask again.
+  for (let i = 0; i < 8; i++) {
+    const r = schtasks("/Run", "/TN", task);
+    if (r.status) throw Error(r.stderr.trim());
+    if (await until(true, 5)) return;
+  }
+  throw Error("It did not start. See " + join(profile(), "service.log"));
 }
 /** Asks the running copy to finish and close its files. */
 async function stop() {
