@@ -629,6 +629,7 @@
           <button (click)="utility('rebuild')">{{t('Rebuild search')}}</button>
           @if(service()){<button (click)="restart()">{{t('Restart')}}</button>
           <small>{{t('NullPointer starts when you sign in to Windows.')}}</small
+          >}@else if(desktop()){<small>NullPointer {{desktop()}}</small
           >}@else{<button (click)="utility('shutdown')">
             {{t('Shut down')}}</button
           >}

@@ -33,7 +33,7 @@ import {
   isCli,
 } from "../contracts/index.ts";
 import { wakes } from "../contracts/wake.ts";
-import { api, demo, outdated, reset, service } from "./api";
+import { api, demo, desktop, outdated, reset, service } from "./api";
 import { Changes } from "./changes";
 import { cache, Connection } from "./connection";
 import { Editor } from "./editor";
@@ -126,6 +126,7 @@ export class Workspace {
   demo = demo;
   reset = reset;
   service = service;
+  desktop = desktop;
   about = "";
   switchLanguage(value: string) {
     document.documentElement.lang = this.lang = value;

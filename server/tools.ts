@@ -156,7 +156,15 @@ export const tools = {
       text,
       answer: id.optional().describe("Leave out to comment on the question."),
     }),
-    (s, v, input) => post(s, v, "comment", input.text, input.answer),
+    (s, v, input) =>
+      // Some models name the question here when they mean to comment on it.
+      post(
+        s,
+        v,
+        "comment",
+        input.text,
+        input.answer === v.q ? undefined : input.answer,
+      ),
     true,
   ),
   post_answer: tool(

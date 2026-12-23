@@ -79,6 +79,12 @@ export interface Options {
   serve?: boolean;
   /** Names this site also answers to over HTTPS, on their usual port. */
   names?: string[];
+  /** The name the site goes by. A web server uses its address. */
+  host?: string;
+  /** Where Claude Code and Codex reach their tools during a turn. */
+  site?: () => Promise<string>;
+  /** The app's version, when this is the desktop app. */
+  desktop?: string;
   /** Present when Windows runs the site and can start it again. */
   restart?: () => void;
 }
@@ -90,16 +96,18 @@ export async function api(
     taker = take,
     serve = true,
     names = [],
+    host = "127.0.0.1:" + port,
+    site = async () => "http://127.0.0.1:" + port,
+    desktop,
     restart,
   }: Options = {},
 ) {
   const app = fastify({ bodyLimit: 4_000_000 });
   const s = store(dir);
   const runs = runner(s, adapter);
-  const voices = turns(s, runs.active, "http://127.0.0.1:" + port, taker);
+  const voices = turns(s, runs.active, site, taker);
   const login = signIn();
   const session = randomUUID();
-  const host = "127.0.0.1:" + port;
   const origins = new Map([
     [host, "http://" + host],
     ...names.map((n) => [n, "https://" + n] as const),
@@ -139,6 +147,7 @@ export async function api(
     session,
     version: apiVersion,
     service: Boolean(restart),
+    desktop,
   }));
   // Claude Code and Codex connect here during a turn. The token is the session.
   app.post("/mcp", async (req, res) => {

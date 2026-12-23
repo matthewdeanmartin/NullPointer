@@ -28,7 +28,8 @@ export interface Turn {
   token: string;
   signal: AbortSignal;
 }
-export type Taker = (s: Store, t: Turn, site: string) => Promise<unknown>;
+export type Site = () => Promise<string>;
+export type Taker = (s: Store, t: Turn, site: Site) => Promise<unknown>;
 
 /** More than a sign-off: the reply was written where nobody can see it. */
 const unseen = (text: string) => text.trim().length > 40;
@@ -153,10 +154,11 @@ export const take: Taker = async (s, t, site) => {
   if (!isCli(who.provider)) return chat(s, t);
   const path = locate(who.provider, cliPath(s, who.provider));
   if (!path) throw new RunError("The installed app was not found.");
+  const url = (await site()) + "/mcp";
   const go = (opening: string) =>
     runTurn(who, path, {
       ...{ system: t.system, opening },
-      ...{ url: site + "/mcp", token: t.token, signal: t.signal },
+      ...{ url, token: t.token, signal: t.signal },
     });
   const { text, usage } = await go(t.opening);
   if (!t.visit.calls.length)
@@ -174,7 +176,7 @@ export const take: Taker = async (s, t, site) => {
 export function turns(
   s: Store,
   active: Map<string, AbortController>,
-  site: string,
+  site: Site,
   taker: Taker = take,
 ) {
   const visits = new Map<string, Visit>();

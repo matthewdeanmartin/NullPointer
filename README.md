@@ -6,7 +6,7 @@ A single-user Q&A notebook for people who miss asking a good question. Write for
 
 ## Start
 
-Use Node **26.15.1** for the Angular build and Fastify runtime. The shared version files and CI select that patch. The workspace also accepts 26.13.1 or later in the same major. Angular 22.3.4 uses TypeScript 6.0.3. Windows, macOS and Linux use the same commands.
+Use Node **26.15.1** for the Angular build and Fastify runtime. The shared version files and CI select that patch. The workspace also accepts 26.13.1 or later in the same major. Angular 22.3.4 uses TypeScript 6.0.3. Windows and Linux are tested. macOS is not yet.
 
 ```sh
 npm ci
@@ -15,6 +15,21 @@ npm start
 ```
 
 Open [the private archive](http://127.0.0.1:4317/). Stop it from **Maintenance → Shut down** or with Ctrl+C. Use one server per profile. To develop the client, keep the backend running and use `npm run dev` at localhost port 4200.
+
+### Desktop app
+
+The desktop app is the same NullPointer in its own window, for Windows and Linux. It includes everything it needs, so there is no web server to run. It uses the same questions as the website version. Only one of them can be open at a time.
+
+```sh
+npm run build
+npm run desktop           # build one to try: src-tauri/target/debug/nullpointer
+npm run desktop:smoke     # drive that window with a temporary profile
+npm run desktop:package   # make installers in src-tauri/target/release/bundle
+```
+
+You need [Rust](https://rustup.rs) 1.100 or later and Tauri's [system packages](https://v2.tauri.app/start/prerequisites/). On GitHub these builds start only by hand (**Actions → Desktop app → Run workflow**) or for a release. The installers are not signed, so Windows shows a warning the first time. Publishing a site from the app still needs Hugo on PATH.
+
+The window loads its pages from the app and sends requests to a bundled Node.js program through a pipe. No port is open, except a local one after the first Claude or Codex turn. That port serves only their tools, and each turn has its own token. See [the desktop design](spec/desktop.md).
 
 ### Keep it running on Windows
 
@@ -84,9 +99,21 @@ The restore checks integrity, schema and foreign keys, then rebuilds the index. 
 
 Use a dedicated publishing repository. Replace its entire site directory with the newly approved one and include the exported workflow. Using an overlay can leave withdrawn pages behind. After independently reviewing and pushing the public files, run **Deploy reviewed site** with Pages set to GitHub Actions. Each question keeps its public slug. Private edits stay private until resubmitted and explicitly exported. Review redactions afresh on every build, as the next preview starts from the submitted text. To withdraw the whole site, preview and approve the removal and redeploy the full replacement. Git history, caches and existing copies may persist. The app tracks local approvals and exports, not remote deployment success.
 
+## Releasing
+
+`CHANGELOG.md` is the only place the version is written. [kaclm](https://pypi.org/project/keepachangelog-manager-fork/) maintains it and every build reads it.
+
+1. While working, add notes: `uvx --from keepachangelog-manager-fork kaclm add -t added -m "What is now possible."`
+2. Run **Prepare release** from the Actions tab. Leave the version as `auto`, or enter one. Enter `0.1.0` for the first release, since `auto` would choose 0.0.1. It moves the notes under that version on a branch, then builds, installs and tries the app on Windows and Linux. It opens a pull request only if that works.
+3. Merge the pull request. **Draft release** creates a draft on the Releases page.
+4. Publish the draft. **Release** builds that tag and attaches the installers, `SHA256SUMS.txt` and a signed record of where they were built. Check a download with `gh attestation verify FILE --repo matthewdeanmartin/NullPointer`.
+
+Step 2 needs **Settings → Actions → General → Allow GitHub Actions to create and approve pull requests**. If step 4 fails, run its failed jobs again.
+
 ## Development and scope
 
-- `npm test` runs SQLite/Fastify and Angular Vitest suites. Use `npx playwright install chromium` and `npm run e2e` after building. CI covers three desktop operating systems with synthetic data.
+- `npm test` runs SQLite/Fastify and Angular Vitest suites. Use `npx playwright install chromium` and `npm run e2e` after building. CI covers Windows and Linux with synthetic data.
+- Workflows name exact action versions, and `.github/workflows/actions.lock` records the commit behind each one. After changing an action, run `gh actions-lock --no-interactive`. CI checks the lockfile and runs zizmor when workflow files change. `theme-pages.yml` is copied into other repositories, so it pins full commits itself. Update those by hand, because Dependabot does not read that file.
 - `npm run bench` generates 1,000 and 10,000 synthetic questions in temporary directories. Search data loads on the first search. Large sites still download the whole index on search.
-- The private interface supports English and Spanish. Sample content, practice feedback, topic suggestions and the public theme are English. There is no account system, sync, automatic agent, automatic paid panel or native mobile/desktop package.
+- The private interface supports English and Spanish. Sample content, practice feedback, topic suggestions and the public theme are English. There is no account system, sync, automatic agent, automatic paid panel or mobile app.
 - See [the design plan](spec/plan.md) and [storage notes](spec/storage.md). Read [the terms findings](legal_and_tos/README.md) before changing a provider or the visual design.

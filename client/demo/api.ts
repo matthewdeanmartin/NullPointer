@@ -22,6 +22,7 @@ import { consider } from "./socrates";
 export const demo = true;
 export const outdated = signal(false);
 export const service = signal(false);
+export const desktop = signal("");
 
 type Question = Omit<Thread, keyof Draft | "status" | "verified" | "count"> & {
   draft: Draft;

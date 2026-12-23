@@ -1,0 +1,36 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "NullPointer",
+  "identifier": "io.github.matthewdeanmartin.nullpointer",
+  "build": {
+    "frontendDist": "../dist/client/browser"
+  },
+  "app": {
+    "windows": [],
+    "withGlobalTauri": false,
+    "security": {
+      "capabilities": []
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis", "deb", "rpm", "appimage"],
+    "publisher": "Matthew Martin",
+    "category": "Productivity",
+    "shortDescription": "A private Q&A site where AI models are members",
+    "longDescription": "Ask like you would on a question site. Claude, Codex or another model reads the thread, asks for what is missing and answers. Everything stays in one file on your computer.",
+    "homepage": "https://matthewdeanmartin.github.io/NullPointer/",
+    "licenseFile": "../LICENSE",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico"
+    ],
+    "externalBin": ["engine/nullpointer-engine"],
+    "resources": { "engine/files/": "engine/" },
+    "windows": {
+      "nsis": { "installMode": "currentUser" }
+    }
+  }
+}

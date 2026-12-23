@@ -1,0 +1,35 @@
+# Drafts a GitHub release once a prepared version is on main. A draft here is
+# always safe to publish.
+name: Draft release
+on:
+  push:
+    branches: [main]
+    paths: ["CHANGELOG.md", ".kaclm/**"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: draft-release
+  cancel-in-progress: false
+jobs:
+  draft:
+    name: Create or refresh the draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # Create the draft release
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: "0.14.0"
+          enable-cache: false
+      - run: uvx --no-build --from keepachangelog-manager-fork==6.12.0 kaclm validate
+      - env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: >-
+          uvx --no-build --from keepachangelog-manager-fork==6.12.0 kaclm
+          github-release --repository "$GITHUB_REPOSITORY" --pending-only

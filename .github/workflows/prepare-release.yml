@@ -1,0 +1,82 @@
+# Release, step 1 of 2. Start this by hand from the Actions tab.
+#
+# It moves the [Unreleased] notes under a version on a new branch, builds and
+# tries the installers from that branch, and opens a pull request only if they
+# work. Merge it, then publish the draft that "Draft release" creates.
+name: Prepare release
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: A version such as 0.1.0, or auto to work it out from the notes
+        default: auto
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: prepare-release
+  cancel-in-progress: false
+env:
+  KACLM: keepachangelog-manager-fork==6.12.0
+jobs:
+  notes:
+    name: Move the notes under a version
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # Push the release branch
+    outputs:
+      branch: ${{ steps.bump.outputs.branch }}
+      commit_sha: ${{ steps.bump.outputs.commit_sha }}
+      version: ${{ steps.bump.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: "0.14.0"
+          enable-cache: false
+      # Merging a [skip ci] commit would also skip the draft.
+      - id: bump
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: >-
+          uvx --no-build --from "$KACLM" kaclm release-bump
+          --version "$VERSION" --base main --no-skip-ci --github-output --yes
+  build:
+    name: Build
+    needs: notes
+    uses: $/.github/workflows/desktop.yml
+    with:
+      ref: ${{ needs.notes.outputs.commit_sha }}
+  pull-request:
+    name: Open the pull request
+    needs: [notes, build]
+    if: needs.notes.outputs.branch != 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write # Open the release pull request
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: "0.14.0"
+          enable-cache: false
+      - env:
+          GITHUB_TOKEN: ${{ github.token }}
+          BRANCH: ${{ needs.notes.outputs.branch }}
+          VERSION: ${{ needs.notes.outputs.version }}
+        run: >-
+          uvx --no-build --from "$KACLM" kaclm github-pr
+          --repository "$GITHUB_REPOSITORY" --head "$BRANCH" --base main
+          --no-skip-ci --title "Release $VERSION"
+          --body "Installers for $VERSION were built and tried on Windows and Linux. After merging, publish the draft on the Releases page."

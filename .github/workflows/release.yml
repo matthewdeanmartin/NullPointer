@@ -1,0 +1,54 @@
+# Release, step 2 of 2. Publishing the draft tags the version, and this builds
+# that tag and attaches the installers. If it fails, run the failed jobs again.
+name: Release
+on:
+  release:
+    types: [published]
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ github.event.release.tag_name }}
+  cancel-in-progress: false
+jobs:
+  build:
+    name: Build
+    uses: $/.github/workflows/desktop.yml
+    with:
+      ref: refs/tags/${{ github.event.release.tag_name }}
+  attach:
+    name: Attach the installers
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # Attach files to the release
+      id-token: write # Sign the record of where they were built
+      attestations: write # Publish that record
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: refs/tags/${{ github.event.release.tag_name }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: installers-*
+          path: installers
+          merge-multiple: true
+      - name: Gather the files
+        run: |
+          mkdir files
+          find installers -type f -exec mv -n -t files {} +
+          (cd files && node ../desktop/version.ts "$TAG" ../CHANGELOG.md ./*)
+          (cd files && sha256sum -- * > SHA256SUMS.txt)
+      - uses: actions/attest-build-provenance@v4.2.2
+        with:
+          subject-path: files/*
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" files/* --clobber --repo "$GITHUB_REPOSITORY"

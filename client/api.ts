@@ -10,6 +10,8 @@ export const imageSource = (url: string) => url;
 export const outdated = signal(false);
 /** Windows keeps the site running, so it can be restarted but not stopped here. */
 export const service = signal(false);
+/** The app's version when this window is the desktop app. */
+export const desktop = signal("");
 let session = "";
 export async function api<T = any>(
   path: string,
@@ -37,6 +39,7 @@ async function apiSession() {
   const data = await res.json();
   outdated.set(data.version !== apiVersion);
   service.set(Boolean(data.service));
+  desktop.set(data.desktop ?? "");
   return data.session;
 }
 export async function upload(image: Blob): Promise<string> {
@@ -44,7 +47,8 @@ export async function upload(image: Blob): Promise<string> {
   const res = await fetch("/api/images", {
     method: "POST",
     headers: { "x-nullpointer": session, "content-type": image.type },
-    body: image,
+    // WebKitGTK crashes the page if a Blob goes to the desktop app's address.
+    body: await image.arrayBuffer(),
   });
   if (!res.ok) throw Error(String(res.status));
   return (await res.json()).url;

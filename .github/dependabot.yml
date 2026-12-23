@@ -1,0 +1,13 @@
+version: 2
+updates:
+  # Updates the workflows and actions.lock together.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    # Give a bad release time to be noticed before proposing it.
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]

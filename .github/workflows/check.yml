@@ -10,22 +10,23 @@ concurrency:
   cancel-in-progress: true
 jobs:
   test:
+    name: Test on ${{ matrix.os }}
     strategy:
       # One slow or broken system should not hide the results of the others.
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version-file: .node-version
           cache: npm
-      - uses: peaceiris/actions-hugo@v3
+      - uses: peaceiris/actions-hugo@v3.3.0
         with:
           hugo-version: "0.172.3"
       - run: npm ci
@@ -33,7 +34,7 @@ jobs:
       - run: npm test
       - run: npx playwright install --with-deps chromium
       - run: npm run e2e
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v7.0.2
         if: failure()
         with:
           name: browser-${{ matrix.os }}

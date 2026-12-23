@@ -106,9 +106,16 @@ export function render(
   base: string,
 ): Promise<Record<string, string>> {
   return new Promise((resolve, reject) => {
-    const worker = new Worker(new URL("./render.ts", import.meta.url), {
-      workerData: { pages, base },
-    });
+    const worker = new Worker(
+      // The desktop app ships this file compiled.
+      new URL(
+        import.meta.url.endsWith(".ts") ? "./render.ts" : "./render.mjs",
+        import.meta.url,
+      ),
+      {
+        workerData: { pages, base },
+      },
+    );
     worker.once("message", resolve);
     worker.once("error", reject);
     worker.once("exit", (code) => {

@@ -8,11 +8,12 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { homedir, tmpdir, userInfo } from "node:os";
+import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { X509Certificate } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { connect } from "node:net";
+import { profile } from "./profile.ts";
 
 /**
  * Gives NullPointer a name, a trusted certificate and a place in Windows
@@ -21,8 +22,6 @@ import { connect } from "node:net";
 export const siteName = "nullpointer.local";
 /** Its own loopback address, so port 443 does not clash with other local sites. */
 export const siteAddress = "127.0.0.3";
-export const profile = () =>
-  process.env["NULLPOINTER_HOME"] || join(homedir(), ".nullpointer");
 export const tlsFiles = () => ({
   cert: join(profile(), "tls", "cert.pem"),
   key: join(profile(), "tls", "key.pem"),

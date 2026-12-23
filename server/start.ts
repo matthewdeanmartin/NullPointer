@@ -5,7 +5,9 @@ import { lookup } from "node:dns/promises";
 import { join } from "node:path";
 import open from "open";
 import { api } from "./api.ts";
-import { profile, siteAddress, siteName, tlsFiles } from "./local.ts";
+import { InUse, lock } from "./lock.ts";
+import { profile } from "./profile.ts";
+import { siteAddress, siteName, tlsFiles } from "./local.ts";
 
 const service = process.argv.includes("--service");
 const port = Number(process.env["PORT"] ?? 4317);
@@ -36,6 +38,7 @@ async function run() {
     if (!quiet) await open(plain);
     return;
   }
+  const release = lock(dir);
   const { cert, key } = tlsFiles();
   const secure = port === 4317 && existsSync(cert) && existsSync(key);
   const { app } = await api(dir, port, {
@@ -47,6 +50,7 @@ async function run() {
     server?.closeAllConnections();
     server?.close();
   });
+  app.addHook("onClose", async () => release());
   await app.listen({ host: "127.0.0.1", port });
   let url = plain;
   if (secure) {
@@ -71,7 +75,7 @@ async function run() {
 }
 /** A startup task has no window, so problems go to a file. */
 function report(e: unknown) {
-  console.error(e);
+  console.error(e instanceof InUse ? e.message : e);
   if (service)
     appendFileSync(
       join(dir, "service.log"),

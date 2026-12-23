@@ -133,6 +133,7 @@ it("lets one turn post several times, edit its own work and nothing else", async
       await tool("edit_post", { id: first.id, text: "A2" }),
       await tool("edit_post", { id: mine, text: "Hacked" }),
       await tool("post_comment", { text: "See B", answer: randomUUID() }),
+      await tool("post_comment", { text: "On the question", answer: q }),
       await tool("accept", { id: first.id }),
       await tool("post_answer", { text: "" }),
     ];
@@ -140,7 +141,12 @@ it("lets one turn post several times, edit its own work and nothing else", async
   await send(`q/${q}/turn`, { who: pat });
   await settle();
   const { posts } = ctx.s.thread(q);
-  expect(posts.map((p) => p.body)).toEqual(["Mine", "A2", "B"]);
+  expect(posts.map((p) => p.body)).toEqual([
+    "Mine",
+    "A2",
+    "B",
+    "On the question",
+  ]);
   expect(posts[1].history).toEqual(["A"]);
   expect(results.slice(2).filter((r) => r.error)).toHaveLength(5);
 });

@@ -11,23 +11,25 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build:
+    name: Build and test
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
-      pages: read
+      pages: read # Look up the site's address
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version-file: .node-version
-          cache: npm
-      - uses: peaceiris/actions-hugo@v3
+          # What gets published should not depend on a cache another run wrote.
+          package-manager-cache: false
+      - uses: peaceiris/actions-hugo@v3.3.0
         with:
           hugo-version: "0.172.3"
-      - uses: actions/configure-pages@v6
+      - uses: actions/configure-pages@v6.0.0
         id: pages
       - run: npm ci
       # The browser tests serve the site under /NullPointer/, as Pages does.
@@ -37,19 +39,20 @@ jobs:
           PAGES_BASE: ${{ steps.pages.outputs.base_url }}/
       - run: npx playwright install --with-deps chromium
       - run: npx playwright test e2e/site.spec.ts
-      - uses: actions/upload-pages-artifact@v5
+      - uses: actions/upload-pages-artifact@v5.0.1
         with:
           path: dist/pages
   deploy:
+    name: Deploy to Pages
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      pages: write
-      id-token: write
+      pages: write # Create the deployment
+      id-token: write # Prove to Pages which workflow is deploying
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
-      - uses: actions/deploy-pages@v5
+      - uses: actions/deploy-pages@v5.0.1
         id: deploy
