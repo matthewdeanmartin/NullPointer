@@ -1,4 +1,5 @@
 import MarkdownIt from "markdown-it";
+import { imageSource } from "./api";
 import hljs from "highlight.js/lib/core";
 import bash from "highlight.js/lib/languages/bash";
 import c from "highlight.js/lib/languages/c";
@@ -51,7 +52,9 @@ parser.renderer.rules["link_open"] = (tokens, i, opts, env, self) => {
 parser.renderer.rules["image"] = (tokens, i) => {
   const src = String(tokens[i].attrGet("src") ?? "");
   const alt = parser.utils.escapeHtml(tokens[i].content);
-  return local.test(src) ? `<img src="${src}" alt="${alt}">` : `[${alt}]`;
+  return local.test(src) && imageSource(src)
+    ? `<img src="${imageSource(src)}" alt="${alt}">`
+    : `[${alt}]`;
 };
 // Templates call this on every change, so keep recent results.
 const recent = new Map<string, string>();

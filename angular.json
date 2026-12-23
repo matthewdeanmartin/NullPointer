@@ -27,12 +27,29 @@
                 "inlineCritical": false
               },
               "fonts": false
-            }
+            },
+            "assets": [
+              {
+                "glob": "icon.svg",
+                "input": "client",
+                "output": "/"
+              }
+            ]
           },
           "configurations": {
             "development": {
               "optimization": false,
               "sourceMap": true
+            },
+            "demo": {
+              "outputPath": "dist/demo-app",
+              "index": "client/demo/index.html",
+              "fileReplacements": [
+                {
+                  "replace": "client/api.ts",
+                  "with": "client/demo/api.ts"
+                }
+              ]
             }
           }
         },

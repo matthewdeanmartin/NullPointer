@@ -2,5 +2,5 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{{ if not .IsHome }}{{ .Title }} · {{ end }}NullPointer{{ if site.Params.demo }} demo{{ end }}</title>
 <link rel="canonical" href="{{ .Permalink }}"><link rel="stylesheet" href="{{ "style.css" | relURL }}">
-</head><body><header><nav><a href="{{ site.BaseURL }}"><b>↗ NullPointer</b></a> <a href="{{ "tags/" | relURL }}">Tags</a>{{ if site.Params.demo }}<span>Read-only demo</span>{{ end }}</nav></header>
+</head><body><header><nav><a href="{{ site.BaseURL }}"><b>NullPointer</b></a> <a href="{{ "tags/" | relURL }}">Tags</a>{{ if site.Params.demo }}<span>Sample archive</span>{{ end }}</nav></header>
 <main>{{ block "main" . }}{{ end }}</main></body></html>

@@ -19,12 +19,13 @@
     "local:remove": "node server/local.ts remove",
     "dev": "ng serve",
     "test": "vitest run server && ng test --watch=false",
-    "e2e": "npm run demo && playwright test",
-    "demo": "node server/site.ts",
+    "e2e": "npm run pages && playwright test",
+    "pages": "node server/pages.ts",
     "restore": "node server/restore.ts",
     "bench": "node server/bench.ts",
-    "demo:serve": "node server/demo.ts",
-    "format": "prettier --write client contracts server e2e angular.json package.json tsconfig.json playwright.config.ts theme/static"
+    "pages:serve": "node server/demo.ts",
+    "pages:shots": "node product/shots.ts",
+    "format": "prettier --write client contracts server e2e angular.json package.json tsconfig.json playwright.config.ts vitest.config.ts product theme/static"
   },
   "devDependencies": {
     "@angular/build": "22.3.2",

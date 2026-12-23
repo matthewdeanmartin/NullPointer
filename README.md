@@ -1,5 +1,7 @@
 # NullPointer
 
+[Product page](https://matthewdeanmartin.github.io/NullPointer/) · [Try the demo](https://matthewdeanmartin.github.io/NullPointer/demo/)
+
 A single-user Q&A notebook for people who miss asking a good question. Write for a stranger, respond to clarification requests, compare independent answers and keep a searchable record of what actually worked.
 
 ## Start
@@ -76,7 +78,7 @@ The restore checks integrity, schema and foreign keys, then rebuilds the index. 
 
 ## Two Pages sites
 
-**Synthetic project demo.** Run `npm run demo` to build `dist/demo` from fixtures only. The default canonical base is the project's GitHub Pages URL. For fully local navigation, set PAGES_BASE to `http://127.0.0.1:4318/NullPointer/` before building and run `npm run demo:serve`. To deploy, select GitHub Actions as the Pages source and manually run **Publish synthetic demo**.
+**Project site.** The [product page and demo](https://matthewdeanmartin.github.io/NullPointer/) are published by the **Publish site** workflow on every push to main. Run `npm run pages` to build them in `dist/pages`. The demo is the real app with `client/demo/api.ts` in place of the server, so it needs no backend and sends nothing. Its voice, Socrates, is a script. The site also includes a sample published archive built from `fixtures/demo.json`. To preview it, set PAGES_BASE to `http://127.0.0.1:4318/NullPointer/`, build, and run `npm run pages:serve`. Set PORT if 4318 is taken. While it is running, `npm run pages:shots` retakes the pictures on the product page.
 
 **Personal archive.** Open **Settings → Publish your site**. One snapshot includes the latest submitted revision of every question, all answers and the submitted tags. Comments, outcome notes, votes, images, model metadata and unsent edits stay private. An image is replaced by its description. Edit or redact the independent public text, check the entire batch and enter a project Pages URL like `https://username.github.io/notebook/`. Inspect the rendered text, file changes and complete generated files, including feeds, search and sitemap. Approval applies to that exact build and destination. The export contains a complete static `site/` directory and a manual Pages workflow. No Git operations are performed.
 

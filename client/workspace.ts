@@ -33,7 +33,7 @@ import {
   isCli,
 } from "../contracts/index.ts";
 import { wakes } from "../contracts/wake.ts";
-import { api, outdated, service } from "./api";
+import { api, demo, outdated, reset, service } from "./api";
 import { Changes } from "./changes";
 import { cache, Connection } from "./connection";
 import { Editor } from "./editor";
@@ -123,6 +123,8 @@ export class Workspace {
       .slice(0, 180);
   isCli = isCli;
   outdated = outdated;
+  demo = demo;
+  reset = reset;
   service = service;
   about = "";
   switchLanguage(value: string) {
@@ -314,7 +316,8 @@ export class Workspace {
       this.config.route = hostFor(this.config.model);
   }
   mode(p: Profile) {
-    if (p.provider === "practice") return this.t("Practice · offline");
+    if (p.id === "practice") return this.t("Practice · offline");
+    if (p.provider === "practice") return p.name;
     const provider = this.providerName(p.provider);
     return p.name === provider
       ? provider + (p.model ? " · " + p.model : "")
@@ -576,6 +579,11 @@ export class Workspace {
   @HostListener("document:drop", ["$event"]) block(event: DragEvent) {
     event.preventDefault();
   }
+  /** With a base address, a plain #main link would leave the page. */
+  skip(event: Event) {
+    event.preventDefault();
+    document.getElementById("main")?.focus();
+  }
   focus(id: string) {
     setTimeout(() => document.getElementById(id)?.focus());
   }
@@ -585,9 +593,11 @@ export class Workspace {
   fail(e: unknown) {
     this.error.set(
       this.t(
-        e instanceof Error && e.message === "409"
-          ? "This revision or action is no longer valid. Check your changes before reloading."
-          : "Could not complete the request. Check the fields, server and provider settings.",
+        e instanceof Error && e.message === "demo"
+          ? "The demo cannot do this. It works in the installed app."
+          : e instanceof Error && e.message === "409"
+            ? "This revision or action is no longer valid. Check your changes before reloading."
+            : "Could not complete the request. Check the fields, server and provider settings.",
       ),
     );
     if (!this.panel) this.focus("error");
@@ -859,6 +869,7 @@ export class Workspace {
   }
   /** Configured voices, then the apps still to set up. */
   get helpers() {
+    if (demo) return [this.active];
     const real = this.profiles.filter((p) => p.provider !== "practice");
     const ready = real.filter((p) => p.model);
     return [

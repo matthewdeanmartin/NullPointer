@@ -1,0 +1,55 @@
+name: Publish site
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: pages
+  # Let a running deployment finish, then publish the newest commit.
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pages: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - uses: peaceiris/actions-hugo@v3
+        with:
+          hugo-version: "0.172.3"
+      - uses: actions/configure-pages@v6
+        id: pages
+      - run: npm ci
+      # The browser tests serve the site under /NullPointer/, as Pages does.
+      - run: npm run build
+      - run: npm run pages
+        env:
+          PAGES_BASE: ${{ steps.pages.outputs.base_url }}/
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test e2e/site.spec.ts
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist/pages
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v5
+        id: deploy

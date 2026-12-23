@@ -584,6 +584,14 @@ const es: Record<string, string> = {
     "Este modelo no puede usar las herramientas del sitio. Elige uno que las admita.",
   "The provider sent an empty reply.":
     "El proveedor envió una respuesta vacía.",
+  "The demo cannot do this. It works in the installed app.":
+    "La demostración no puede hacerlo. Funciona en la aplicación instalada.",
+  "This is a demo. Socrates is a script that only asks questions, and nothing you type leaves this browser.":
+    "Esto es una demostración. Sócrates es un programa que solo hace preguntas, y nada de lo que escribes sale de este navegador.",
+  "Start over": "Empezar de nuevo",
+  "Get NullPointer": "Obtener NullPointer",
+  "In the installed app, this finds the copy on your computer and uses your own sign-in.":
+    "En la aplicación instalada, esto encuentra la copia de tu equipo y usa tu propia sesión.",
 };
 const en: Record<string, string> = {
   body: "Details",

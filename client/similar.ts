@@ -1,10 +1,12 @@
 import { Component, effect, input, output, signal } from "@angular/core";
+import { RouterLink } from "@angular/router";
 import type { Similar } from "../contracts/index.ts";
 import { api } from "./api";
 import { translate } from "./translations";
 
 @Component({
   selector: "np-similar",
+  imports: [RouterLink],
   template: `@if (found().length) {
     <div
       class="similar"
@@ -15,7 +17,8 @@ import { translate } from "./translations";
       @for (s of found(); track s.id) {
         <div class="event">
           <a
-            [href]="'/q/' + s.id + (s.hit ? '#' + s.hit : '')"
+            [routerLink]="['/q', s.id]"
+            [fragment]="s.hit"
             target="_blank"
             rel="noopener"
             >{{ s.title }}</a

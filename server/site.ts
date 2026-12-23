@@ -89,7 +89,7 @@ export function buildSite(
     });
   }
 }
-function writeFiles(dest: string, files: Record<string, string>) {
+export function writeFiles(dest: string, files: Record<string, string>) {
   for (const [name, data] of Object.entries(files)) {
     const path = resolve(dest, name);
     check(
@@ -270,16 +270,4 @@ export async function publish(
     }
   });
   return { dest, url: input.base };
-}
-if (import.meta.main) {
-  const fixtures = JSON.parse(
-    readFileSync(new URL("../fixtures/demo.json", import.meta.url), "utf8"),
-  );
-  const files = buildSite(
-    fixtures,
-    process.env["PAGES_BASE"] ||
-      "https://matthewdeanmartin.github.io/NullPointer/",
-    true,
-  );
-  writeFiles("dist/demo", files);
 }

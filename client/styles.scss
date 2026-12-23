@@ -517,6 +517,21 @@ label + button {
 small code {
   margin-right: 8px;
 }
+main:focus {
+  outline: none;
+}
+.demoBar {
+  margin-bottom: 20px;
+  padding: 10px 14px;
+  border-left: 6px solid var(--warn-line);
+  background: var(--warn-bg);
+  color: var(--warn);
+  font-size: 14px;
+}
+.demoBar .link {
+  color: inherit;
+  text-decoration: underline;
+}
 .button {
   display: inline-block;
   padding: 7px 14px;

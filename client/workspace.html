@@ -1,4 +1,4 @@
-<a href="#main" class="skip">{{t('Skip to content')}}</a>
+<a href="#main" class="skip" (click)="skip($event)">{{t('Skip to content')}}</a>
 <header>
   <nav>
     <a class="brand" routerLink="/"
@@ -84,8 +84,17 @@
   >}
 </nav>
 <div class="shell">
-  <main id="main">
-    @if(outdated()){
+  <main id="main" tabindex="-1">
+    @if(demo){
+    <div class="demoBar row">
+      <span class="grow"
+        >{{t('This is a demo. Socrates is a script that only asks questions, and
+        nothing you type leaves this browser.')}}</span
+      >
+      <button class="link" (click)="reset()">{{t('Start over')}}</button>
+      <a class="button" href="../">{{t('Get NullPointer')}}</a>
+    </div>
+    } @if(outdated()){
     <p class="warning" role="alert">
       {{t('NullPointer was updated, but an older copy is still running. Stop it
       and start it again to use the new features.')}} @if(service()){<button
@@ -976,7 +985,7 @@
       }
     </datalist>
     <ng-template #connect>
-      @if(provider==='practice'){
+      @if(provider==='practice'&&!demo){
       <section class="connect">
         <h2>{{t('Get real answers')}}</h2>
         <p>
@@ -1016,7 +1025,12 @@
             }
           </select></label
         >
-        } @if(isCli(config.provider)){<np-connection
+        } @if(isCli(config.provider)&&demo){
+        <p class="inset">
+          {{t('In the installed app, this finds the copy on your computer and
+          uses your own sign-in.')}}
+        </p>
+        }@else if(isCli(config.provider)){<np-connection
           [id]="config.provider"
           [lang]="lang"
         />}@else if(config.provider==='openrouter'){

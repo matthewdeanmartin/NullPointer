@@ -1,6 +1,11 @@
 import { signal } from "@angular/core";
 import { apiVersion } from "../contracts/index.ts";
 
+/** The public demo swaps this file for client/demo/api.ts. */
+export const demo = false;
+export const reset = () => {};
+export const imageSource = (url: string) => url;
+
 /** Pages load from disk, so an update can leave an older server running. */
 export const outdated = signal(false);
 /** Windows keeps the site running, so it can be restarted but not stopped here. */
