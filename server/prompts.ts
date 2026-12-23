@@ -45,5 +45,21 @@ export function member(s: Store, card = "") {
     "# Each turn\n\n" + procedure,
   );
 }
+const moderating = `Each time you are called:
+1. Use read_thread.
+2. Use search_questions once with the main words, to find a repeat.
+3. Suggest an edit, post one comment, do both, or do nothing.
+4. Stop. Only what you post with the tools can be seen. End with the word done.
+In suggest_edit, give only the parts you would change, each one complete. Link a past question as [title](/q/its-id). Keep every line that starts with [Image not included where it belongs.`;
+/** What the same voice is told when it moderates. */
+export function moderator(s: Store, card = "") {
+  const p = prompts(s);
+  return join(
+    p.boundaries,
+    "# Moderating\n\n" + p.moderator,
+    voice(card),
+    "# Each turn\n\n" + moderating,
+  );
+}
 export const judge = (s: Store, card = "") =>
   join(prompts(s).judge, voice(card), format);

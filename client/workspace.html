@@ -245,11 +245,29 @@
             {{tag}}</button
           >}
           <div class="grow"></div>
-          <button (click)="edit=true;focus('title')">{{t('Edit')}}</button
+          <button [disabled]="moderating" (click)="moderate()">
+            {{t(moderating?'Checking…':'Check my question')}}</button
+          ><button (click)="edit=true;focus('title')">{{t('Edit')}}</button
           ><button (click)="create(q.id)">{{t('Follow up')}}</button
           ><button class="link" (click)="remove()">{{t('Delete')}}</button>
         </div>
-        @for(link of q.links;track link.id){
+        @for(s of q.suggestions;track s.id){<np-suggestion
+          [suggestion]="s"
+          [question]="q"
+          [lang]="lang"
+          (use)="decide($event,'used')"
+          (dismiss)="decide($event,'dismissed')"
+        />} @if(q.rejected&&!q.suggestions.length){
+        <p>
+          <button class="link" (click)="undoReject(q.rejected)">
+            {{t('Bring back the rejected edit')}}
+          </button>
+        </p>
+        } @if(looksGood){
+        <p class="success" role="status">
+          {{t('The moderator has nothing to fix. This is ready for answers.')}}
+        </p>
+        } @for(link of q.links;track link.id){
         <p>↗ <a [routerLink]="['/q',link.id]">{{link.title||t('draft')}}</a></p>
         }
         <ng-container
@@ -391,7 +409,10 @@
           <div aria-live="polite">
             @for(r of q.runs;track r.key){
             <div class="event">
-              <b>{{t(r.purpose)}} · {{t(r.state)}}</b><br /><small
+              <b
+                >{{t(r.role==='moderator'?'Moderation':r.purpose)}} ·
+                {{t(r.state)}}</b
+              ><br /><small
                 >{{r.persona?.name||r.model}} · {{t('Revision')}} {{r.version}}
                 · {{date(r.created)}}</small
               >
@@ -401,7 +422,7 @@
                 {{t('Cancel')}}</button
               >} @else{
               @if(r.state!=='done'&&r.purpose==='turn'&&r.persona){<button
-                (click)="ask(r.persona)"
+                (click)="r.role==='moderator'?moderate():ask(r.persona)"
               >
                 {{t('Ask again')}}</button
               >}
@@ -598,6 +619,8 @@
           >}
         </div>
         <ng-container [ngTemplateOutlet]="configuration" />
+        <h2 id="moderation">{{t('Moderation')}}</h2>
+        <np-moderation [lang]="lang" [voices]="profiles" />
         <h2 id="prompts">{{t('Prompts and rubrics')}}</h2>
         <p>
           {{t('Voices are told this before each turn, along with their character
@@ -746,21 +769,7 @@
     </button>
     }} @case('profile'){
     <h1>{{t('Your profile')}}</h1>
-    <label
-      >{{t('About you')}}<textarea
-        rows="5"
-        maxlength="4000"
-        [(ngModel)]="about"
-        [placeholder]="t('Your system, tools and experience. For example: Windows 11, Python 3.12, new to SQL.')"
-      ></textarea>
-    </label>
-    <small
-      >{{t('Voices can read this, like a profile on any question
-      site.')}}</small
-    >
-    <p>
-      <button class="primary" (click)="saveAbout()">{{t('Save')}}</button>
-    </p>
+    <np-person [lang]="lang" />
     <h2>{{points}} {{t('points')}} · {{earned}} {{t('badges')}}</h2>
     <p>
       {{t('5 points per submitted question, 10 per personal answer, 15 per

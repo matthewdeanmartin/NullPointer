@@ -592,8 +592,93 @@ const es: Record<string, string> = {
   "Get NullPointer": "Obtener NullPointer",
   "In the installed app, this finds the copy on your computer and uses your own sign-in.":
     "En la aplicación instalada, esto encuentra la copia de tu equipo y usa tu propia sesión.",
+  "Voices read this before they answer, so they can skip what you know and explain what you do not.":
+    "Las voces leen esto antes de responder, para omitir lo que ya sabes y explicar lo que no.",
+  Experience: "Experiencia",
+  "Not said": "Sin indicar",
+  "New to this kind of work": "Principiante en este tipo de trabajo",
+  "Some experience": "Algo de experiencia",
+  "Very experienced": "Mucha experiencia",
+  Skills: "Conocimientos",
+  Level: "Nivel",
+  Learning: "Aprendiendo",
+  Comfortable: "Con soltura",
+  Strong: "Dominio",
+  "None yet. Add your own, or import a profile for suggestions.":
+    "Ninguno aún. Añade los tuyos o importa un perfil para ver sugerencias.",
+  "Add a skill": "Añadir un conocimiento",
+  Add: "Añadir",
+  "Suggested from your profiles": "Sugeridos por tus perfiles",
+  "Based on scored answers and how many projects use a language. Check the levels: numbers do not know how good you are.":
+    "Según la puntuación de tus respuestas y cuántos proyectos usan cada lenguaje. Revisa los niveles: los números no saben lo bien que lo haces.",
+  "Add all": "Añadir todos",
+  "Profiles elsewhere": "Perfiles en otros sitios",
+  "Copies what anyone can see on your public page. No sign-in is needed. Voices can read it too.":
+    "Copia lo que cualquiera puede ver en tu página pública. No hace falta iniciar sesión. Las voces también pueden leerlo.",
+  Update: "Actualizar",
+  Import: "Importar",
+  Imported: "Importado",
+  Removed: "Quitado",
+  Since: "Desde",
+  projects: "proyectos",
+  stars: "estrellas",
+  copied: "copiado",
+  reputation: "reputación",
+  gold: "oro",
+  silver: "plata",
+  bronze: "bronce",
+  answers: "respuestas",
+  score: "puntuación",
+  "Could not load your profile.": "No se pudo cargar tu perfil.",
+  "No such profile.": "No existe ese perfil.",
+  "Could not reach the site. Check your connection.":
+    "No se pudo conectar con el sitio. Comprueba tu conexión.",
+  "The site allows only so many lookups. Try again in an hour.":
+    "El sitio limita las consultas. Inténtalo dentro de una hora.",
+  "The site did not send a profile.": "El sitio no envió un perfil.",
+  "Enter a GitHub username or profile address.":
+    "Escribe un usuario de GitHub o la dirección del perfil.",
+  "Enter a Stack Overflow profile address, or the number in it.":
+    "Escribe la dirección de un perfil de Stack Overflow o su número.",
+  "Say what you know, or import your public GitHub or Stack Overflow profile.":
+    "Indica lo que sabes o importa tu perfil público de GitHub o Stack Overflow.",
+  "Suggested edit": "Edición sugerida",
+  "Use this edit": "Usar esta edición",
+  Reject: "Rechazar",
+  "Edit rejected. Your question is unchanged.":
+    "Edición rechazada. Tu pregunta no cambia.",
+  "Bring back the rejected edit": "Recuperar la edición rechazada",
+  "It opens in the editor, so you can change it before posting.":
+    "Se abre en el editor, para que puedas cambiarla antes de publicar.",
+  "A moderator helps you improve a question. It suggests edits and asks for what is missing. It never closes or blocks anything.":
+    "Un moderador te ayuda a mejorar la pregunta. Sugiere cambios y pide lo que falta. Nunca cierra ni bloquea nada.",
+  "Check each new question when I post it":
+    "Revisar cada pregunta nueva al publicarla",
+  Moderator: "Moderador",
+  "Whoever is active": "La voz activa",
+  "A small, quick model is enough for this. Each check counts as one turn.":
+    "Basta un modelo pequeño y rápido. Cada revisión cuenta como un turno.",
+  "Check my question": "Revisar mi pregunta",
+  "The moderator has nothing to fix. This is ready for answers.":
+    "El moderador no ve nada que corregir. Está lista para recibir respuestas.",
+  Moderation: "Moderación",
+  "How to moderate": "Cómo moderar",
+  "Used when a voice checks your question instead of answering it.":
+    "Se usa cuando una voz revisa tu pregunta en lugar de responderla.",
+  "Get your question checked": "Revisar tu pregunta",
+  "Check my question suggests edits and asks for what is missing. It never closes anything.":
+    "Revisar mi pregunta sugiere cambios y pide lo que falta. Nunca cierra nada.",
 };
 const en: Record<string, string> = {
+  projects: "projects",
+  stars: "stars",
+  copied: "copied",
+  reputation: "reputation",
+  gold: "gold",
+  silver: "silver",
+  bronze: "bronze",
+  answers: "answers",
+  score: "score",
   body: "Details",
   kind: "Question type",
   all: "All questions",

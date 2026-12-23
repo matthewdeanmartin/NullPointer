@@ -1,5 +1,5 @@
 import MarkdownIt from "markdown-it";
-import { imageSource } from "./api";
+import { imageSource, pageAddress } from "./api";
 import hljs from "highlight.js/lib/core";
 import bash from "highlight.js/lib/languages/bash";
 import c from "highlight.js/lib/languages/c";
@@ -32,6 +32,7 @@ for (const [name, language] of Object.entries({
 }))
   hljs.registerLanguage(name, language);
 
+const question = /^\/q\/[\w-]+$/;
 const local = /^\/images\/[0-9a-f-]{36}$/;
 const parser = new MarkdownIt({
   html: false,
@@ -42,9 +43,12 @@ const parser = new MarkdownIt({
       ? hljs.highlight(code, { language, ignoreIllegals: true }).value
       : "",
 });
-parser.validateLink = (url) => /^(https?:\/\/|#)/i.test(url) || local.test(url);
+parser.validateLink = (url) =>
+  /^(https?:\/\/|#)/i.test(url) || local.test(url) || question.test(url);
 parser.renderer.rules["link_open"] = (tokens, i, opts, env, self) => {
   tokens[i].attrSet("rel", "noopener noreferrer");
+  const href = String(tokens[i].attrGet("href") ?? "");
+  if (question.test(href)) tokens[i].attrSet("href", pageAddress(href));
   return self.renderToken(tokens, i, opts);
 };
 // Images saved in this notebook are shown. A remote one would tell its server

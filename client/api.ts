@@ -5,6 +5,7 @@ import { apiVersion } from "../contracts/index.ts";
 export const demo = false;
 export const reset = () => {};
 export const imageSource = (url: string) => url;
+export const pageAddress = (url: string) => url;
 
 /** Pages load from disk, so an update can leave an older server running. */
 export const outdated = signal(false);

@@ -560,6 +560,39 @@ main:focus {
   background: var(--panel);
   padding: 12px 14px;
 }
+np-person {
+  display: block;
+  max-width: 760px;
+}
+np-moderation {
+  display: grid;
+  gap: 10px;
+}
+.suggestion {
+  margin: 16px 0;
+  padding: 14px 18px;
+  border: 1px solid var(--action);
+  border-left-width: 6px;
+  border-radius: 4px;
+  background: var(--panel);
+}
+.suggestion h2 {
+  margin: 0 0 4px;
+  font-size: 18px;
+}
+.suggestion h3 {
+  margin: 12px 0 4px;
+}
+.suggestion .row {
+  margin-top: 12px;
+}
+.skill {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 8px;
+}
+.lines {
+  white-space: pre-line;
+}
 .helper {
   flex-wrap: nowrap;
 }

@@ -1,11 +1,17 @@
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import {
   body,
+  draft,
   id,
+  kinds,
+  tags,
   withoutImages,
   type Draft,
   type Profile,
+  type Role,
 } from "../contracts/index.ts";
+import { introduce } from "../contracts/person.ts";
 import { parseQuery } from "../contracts/query.ts";
 import type { Store } from "./store.ts";
 
@@ -13,6 +19,7 @@ import type { Store } from "./store.ts";
 export interface Visit {
   q: string;
   who: Profile;
+  role: Role;
   run: string;
   /** What it did, kept so the author can look afterwards. */
   calls: { tool: string; input: unknown; output: string }[];
@@ -33,6 +40,15 @@ function latest(s: Store, q: string) {
 function thread(s: Store, q: string, me?: string) {
   const question = latest(s, q);
   const { posts, outcomes, links, accepted } = s.thread(q);
+  const rejected = s
+    .all(
+      "SELECT author,why,content FROM suggestions WHERE q=? AND state='dismissed' ORDER BY rowid",
+      q,
+    )
+    .map(({ author, why, content }) => ({
+      ...{ by: author, why },
+      changes: JSON.parse(withoutImages(content)),
+    }));
   const live = posts.filter((p) => !p.deleted);
   const member = (p: (typeof posts)[number]) =>
     p.bot ? p.author + (p.bot === me ? " (you)" : "") : "the asker";
@@ -74,11 +90,31 @@ function thread(s: Store, q: string, me?: string) {
           })),
         comments: comments(p.id),
       })),
+    // So nobody proposes again what the asker already turned down.
+    rejected_edits: rejected.length ? rejected : undefined,
     related: links.map(({ id, title }) => ({ id, title })),
   };
 }
 const text = body.describe("Markdown. Put code in fences with a language.");
-const post = (s: Store, v: Visit, type: string, words: string, on?: string) => {
+/** Models often write a bare id where the site needs an address. */
+const addressed = (text: string) =>
+  text.replace(
+    /\]\((?:question:|q\/|#)?([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\)/gi,
+    "](/q/$1)",
+  );
+const post = (
+  s: Store,
+  v: Visit,
+  type: string,
+  written: string,
+  on?: string,
+) => {
+  const words = addressed(written);
+  if (
+    v.role === "moderator" &&
+    v.calls.some((c) => c.tool === "post_comment" && c.output.startsWith("{"))
+  )
+    throw new ToolError("One comment is enough. Stop here.");
   if (v.posts.length >= limit.posts)
     throw new ToolError("You have posted enough for one turn. Stop here.");
   const { posts, version } = s.thread(v.q);
@@ -102,13 +138,32 @@ const tool = <T extends z.ZodType>(
   input: T,
   run: (s: Store, v: Visit, input: z.infer<T>) => unknown,
   writes = false,
-) => ({ description, input, run, writes });
+  /** Left out when both members and moderators have it. */
+  only?: Role,
+) => ({ description, input, run, writes, only });
+/**
+ * Voices see an image as its description. A rewrite must bring each image back,
+ * so put the real ones where the descriptions are.
+ */
+function withImages(text: string, original: string) {
+  for (const image of original.match(/!\[[^\]]*\]\(\/images\/[^)]*\)/g) ?? []) {
+    const shown = withoutImages(image);
+    if (!text.includes(shown))
+      throw new ToolError("Keep this line in the details: " + shown);
+    text = text.replace(shown, () => image);
+  }
+  return text;
+}
 
 export const tools = {
   read_thread: tool(
     "Read the question you were called to: details, comments, answers, and what happened when the asker tried them. Do this first.",
     z.strictObject({}),
-    (s, v) => thread(s, v.q, v.who.id),
+    (s, v) => ({
+      // Voices do not always look at the profile, so the gist comes along.
+      asker: introduce(s.person()),
+      ...thread(s, v.q, v.who.id),
+    }),
   ),
   search_questions: tool(
     'Search the asker\'s earlier questions. Plain words, "exact text", [tag], is:verified and -word all work.',
@@ -138,17 +193,23 @@ export const tools = {
     (s, v, input) => thread(s, input.id, v.who.id),
   ),
   read_profile: tool(
-    "See the asker's public profile: what they say about themselves and what they ask about.",
+    "See the asker's profile: what they say about themselves, their skills, their GitHub and Stack Overflow history, and what they ask about.",
     z.strictObject({}),
-    (s) => ({
-      about: s.setting("about") || undefined,
-      ...s.one(
-        "SELECT count(*) questions,coalesce(sum(verified),0) verified FROM summaries WHERE deleted IS NULL AND id IN (SELECT q FROM revisions)",
-      ),
-      tags: s.all(
-        "SELECT tag,count(*) questions FROM labels WHERE q IN (SELECT id FROM questions WHERE deleted IS NULL AND id IN (SELECT q FROM revisions)) GROUP BY tag ORDER BY 2 DESC,1 LIMIT 20",
-      ),
-    }),
+    (s) => {
+      const { github, stackoverflow } = s.person();
+      return {
+        about: s.setting("about") || undefined,
+        ...introduce(s.person()),
+        github: github ?? undefined,
+        stack_overflow: stackoverflow ?? undefined,
+        ...s.one(
+          "SELECT count(*) questions,coalesce(sum(verified),0) verified FROM summaries WHERE deleted IS NULL AND id IN (SELECT q FROM revisions)",
+        ),
+        tags: s.all(
+          "SELECT tag,count(*) questions FROM labels WHERE q IN (SELECT id FROM questions WHERE deleted IS NULL AND id IN (SELECT q FROM revisions)) GROUP BY tag ORDER BY 2 DESC,1 LIMIT 20",
+        ),
+      };
+    },
   ),
   post_comment: tool(
     "Comment on the question, or on one answer. Use it to ask, clarify, reply or correct.",
@@ -172,6 +233,77 @@ export const tools = {
     z.strictObject({ text }),
     (s, v, input) => post(s, v, "answer", input.text),
     true,
+    "member",
+  ),
+  suggest_edit: tool(
+    "Propose a better version of the question. The asker sees the changes and decides. Give only the parts you would change.",
+    z.strictObject({
+      why: z
+        .string()
+        .trim()
+        .min(1)
+        .max(600)
+        .describe("One or two sentences: what this makes better."),
+      title: z.string().trim().min(1).max(400).optional(),
+      details: z.string().trim().max(80000).optional().describe("Markdown."),
+      tags: tags.optional(),
+      type: z.enum(kinds).optional(),
+    }),
+    (s, v, input) => {
+      const now = s.live(v.q);
+      const wanted = {
+        title: input.title,
+        body:
+          input.details === undefined
+            ? undefined
+            : withImages(input.details, now.body),
+        tags: input.tags && s.canonical(input.tags),
+        kind: input.type,
+      };
+      const content = Object.fromEntries(
+        Object.entries(wanted).filter(
+          ([k, value]) =>
+            value !== undefined &&
+            JSON.stringify(value) !==
+              JSON.stringify(now[k as keyof typeof wanted]),
+        ),
+      );
+      if (!Object.keys(content).length)
+        throw new ToolError("That is the same as the question now.");
+      if (
+        s.one(
+          "SELECT id FROM suggestions WHERE q=? AND state='dismissed' AND content=?",
+          v.q,
+          JSON.stringify(content),
+        )
+      )
+        throw new ToolError("The asker already rejected exactly this edit.");
+      const { title, body, kind, pointer } = now;
+      draft.parse({ title, body, kind, pointer, tags: now.tags, ...content });
+      const key = randomUUID();
+      s.tx(() => {
+        // One open suggestion per voice. A new one replaces it.
+        s.run(
+          "DELETE FROM suggestions WHERE q=? AND bot=? AND state='open'",
+          v.q,
+          v.who.id,
+        );
+        s.run(
+          "INSERT INTO suggestions(id,q,version,bot,author,why,content) VALUES(?,?,?,?,?,?,?)",
+          key,
+          v.q,
+          now.version,
+          v.who.id,
+          v.who.name,
+          input.why,
+          JSON.stringify(content),
+        );
+      });
+      v.posts.push(key);
+      return { suggested: Object.keys(content) };
+    },
+    true,
+    "moderator",
   ),
   edit_post: tool(
     "Replace the text of one of your own comments or answers. The old text stays in its history.",
@@ -189,7 +321,7 @@ export const tools = {
           v.who.id,
         );
         if (!mine) throw new ToolError("You can only edit your own posts.");
-        s.amend(v.q, input.id, input.text);
+        s.amend(v.q, input.id, addressed(input.text));
         v.posts.push(input.id);
         return { edited: input.id };
       }),
@@ -197,16 +329,20 @@ export const tools = {
   ),
 };
 export type ToolName = keyof typeof tools;
-export const catalog = Object.entries(tools).map(([name, t]) => ({
-  name,
-  description: t.description,
-  inputSchema: z.toJSONSchema(t.input, { io: "input" }),
-  annotations: {
-    readOnlyHint: !t.writes,
-    destructiveHint: false,
-    openWorldHint: false,
-  },
-}));
+const allowed = (role: Role, t: { only?: Role }) => !t.only || t.only === role;
+export const catalog = (role: Role) =>
+  Object.entries(tools)
+    .filter(([, t]) => allowed(role, t))
+    .map(([name, t]) => ({
+      name,
+      description: t.description,
+      inputSchema: z.toJSONSchema(t.input, { io: "input" }),
+      annotations: {
+        readOnlyHint: !t.writes,
+        destructiveHint: false,
+        openWorldHint: false,
+      },
+    }));
 /** Errors come back as text, so the voice can correct itself. */
 export function use(s: Store, v: Visit, name: string, input: unknown) {
   let output: string;
@@ -214,8 +350,8 @@ export function use(s: Store, v: Visit, name: string, input: unknown) {
   try {
     if (v.calls.length >= limit.calls)
       throw new ToolError("Too many steps in one turn. Stop here.");
-    if (!Object.hasOwn(tools, name)) throw new ToolError("No such tool.");
-    const t = tools[name as ToolName];
+    const t = Object.hasOwn(tools, name) && tools[name as ToolName];
+    if (!t || !allowed(v.role, t)) throw new ToolError("No such tool.");
     s.live(v.q);
     output = JSON.stringify(
       (t.run as (s: Store, v: Visit, i: unknown) => unknown)(
@@ -253,7 +389,7 @@ export function mcp(s: Store, v: Visit, message: any) {
     case "ping":
       return reply({});
     case "tools/list":
-      return reply({ tools: catalog });
+      return reply({ tools: catalog(v.role) });
     case "tools/call": {
       const { output, failed } = use(
         s,

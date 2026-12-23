@@ -9,6 +9,7 @@ import {
   type Summary,
   type Thread,
 } from "../../contracts/index.ts";
+import { nobody, type Person } from "../../contracts/person.ts";
 import { defaults } from "../../contracts/prompts.ts";
 import { keywords, parseQuery, type State } from "../../contracts/query.ts";
 import { wakes } from "../../contracts/wake.ts";
@@ -24,7 +25,10 @@ export const outdated = signal(false);
 export const service = signal(false);
 export const desktop = signal("");
 
-type Question = Omit<Thread, keyof Draft | "status" | "verified" | "count"> & {
+type Question = Omit<
+  Thread,
+  keyof Draft | "status" | "verified" | "count" | "suggestions"
+> & {
   draft: Draft;
 };
 interface State0 {
@@ -32,6 +36,7 @@ interface State0 {
   profiles: Profile[];
   read: number;
   about: string;
+  person: Person;
   prompts: typeof defaults;
   descriptions: Record<string, string>;
   synonyms: { alias: string; tag: string }[];
@@ -102,6 +107,7 @@ function begin(): State0 {
     ],
     read: 1e9,
     about: "",
+    person: structuredClone(nobody),
     prompts: { ...defaults },
     descriptions: {
       python: "The language and its standard library.",
@@ -110,7 +116,7 @@ function begin(): State0 {
     synonyms: [{ alias: "sqlite3", tag: "sqlite" }],
   };
 }
-const key = "nullpointer-demo-1";
+const key = "nullpointer-demo-2";
 function load(): State0 {
   try {
     const saved = localStorage.getItem(key);
@@ -183,6 +189,7 @@ const thread = (q: Question): Thread =>
   copy({
     ...summary(q),
     ...{ posts: q.posts, revisions: q.revisions, outcomes: q.outcomes },
+    suggestions: [],
     runs: q.runs,
     links: q.links.flatMap(({ id }) => {
       const other = state.questions.find((x) => x.id === id && !x.deleted);
@@ -348,6 +355,8 @@ function account() {
 const settings = () => ({
   ...{ autodetect: false, paths: { claude: "", codex: "" } },
   ...{ prompts: copy(state.prompts), defaults, about: state.about },
+  person: copy(state.person),
+  moderation: { voice: "", auto: false },
 });
 function archive(params: URLSearchParams) {
   const term = (params.get("term") ?? "").trim();
@@ -522,6 +531,10 @@ function question(id: string, verb: string, data: any) {
       submit(q);
       turn(q, "asked");
       break;
+    case "moderate":
+      submit(q);
+      turn(q, "check");
+      break;
     case "action":
       act(q, data);
       break;
@@ -557,6 +570,8 @@ function answerCall(path: string, data: any): unknown {
       return similar(data.text, data.except);
     case "settings":
       if (data?.about !== undefined) state.about = data.about;
+      if (data?.person) state.person = data.person;
+      if (data?.moderation) throw needsApp();
       for (const [k, v] of Object.entries(data?.prompts ?? {})) {
         const name = k as keyof typeof defaults;
         state.prompts[name] = String(v) || defaults[name];
@@ -627,3 +642,5 @@ export async function upload(image: Blob): Promise<string> {
   return url;
 }
 export const imageSource = (url: string) => pictures.get(url) ?? "";
+/** Pages are behind # here, because a static host has no other addresses. */
+export const pageAddress = (url: string) => "#" + url;

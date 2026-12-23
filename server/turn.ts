@@ -1,8 +1,13 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
-import { isCli, type Profile, type RequestSpec } from "../contracts/index.ts";
+import {
+  isCli,
+  type Profile,
+  type RequestSpec,
+  type Role,
+} from "../contracts/index.ts";
 import { locate, RunError, runTurn } from "./cli.ts";
-import { member } from "./prompts.ts";
+import { member, moderator } from "./prompts.ts";
 import {
   cliPath,
   explain,
@@ -13,12 +18,13 @@ import {
 import { check, type Store } from "./store.ts";
 import { catalog, mcp, use, type Visit } from "./tools.ts";
 
-export type Reason = "asked" | "named" | "reply" | "failed";
+export type Reason = "asked" | "named" | "reply" | "failed" | "check";
 const reasons: Record<Reason, string> = {
   asked: "The asker would like you to take a look.",
   named: "The asker named you in a comment.",
   reply: "The asker replied to you.",
   failed: "The asker tried your answer and it did not fully work.",
+  check: "The asker would like their question checked before anyone answers.",
 };
 export interface Turn {
   system: string;
@@ -33,9 +39,12 @@ export type Taker = (s: Store, t: Turn, site: Site) => Promise<unknown>;
 
 /** More than a sign-off: the reply was written where nobody can see it. */
 const unseen = (text: string) => text.trim().length > 40;
-const lost = (text: string) =>
-  "You were here a moment ago and wrote the text below without posting it, so nobody saw it. If it still helps, post it with post_comment or post_answer. If you meant to stay silent, reply done.\n\n" +
-  text;
+const posting: Record<Role, string> = {
+  member: "post_comment or post_answer",
+  moderator: "suggest_edit or post_comment",
+};
+const lost = (role: Role, text: string) =>
+  `You were here a moment ago and wrote the text below without posting it, so nobody saw it. If it still helps, post it with ${posting[role]}. If you meant to stay silent, reply done.\n\n${text}`;
 async function practice(s: Store, { visit, signal }: Turn) {
   const read = (name: string, input = {}) =>
     JSON.parse(use(s, visit, name, input).output);
@@ -46,6 +55,20 @@ async function practice(s: Store, { visit, signal }: Turn) {
     (q.type === "debugging" ||
       /slow|not working|broken|fails|error/i.test(q.title));
   const replied = q.comments.at(-1)?.by === "the asker";
+  if (visit.role === "moderator") {
+    if (vague && !replied)
+      read("post_comment", {
+        text: "One thing would get you a better answer: what exactly is slow or failing, and what did you expect? The error text or a timing is enough.",
+      });
+    else if (replied)
+      read("suggest_edit", {
+        why: "Puts what you said in the comments where everyone will read it.",
+        details: [q.details, q.comments.at(-1).text]
+          .filter(Boolean)
+          .join("\n\n"),
+      });
+    return { cost: 0 };
+  }
   if (vague && !replied)
     read("post_comment", {
       text: "Which operation is failing or slow? Share a minimal example, the actual timing or error, and what you expected.",
@@ -85,10 +108,12 @@ async function chat(s: Store, t: Turn) {
         body: JSON.stringify({
           model: who.model,
           messages,
-          tools: catalog.map(({ name, description, inputSchema }) => ({
-            type: "function",
-            function: { name, description, parameters: inputSchema },
-          })),
+          tools: catalog(visit.role).map(
+            ({ name, description, inputSchema }) => ({
+              type: "function",
+              function: { name, description, parameters: inputSchema },
+            }),
+          ),
           ...(local
             ? { stream: false }
             : {
@@ -143,7 +168,7 @@ async function chat(s: Store, t: Turn) {
     reminded = true;
     messages.push({
       role: "user",
-      content: lost(message.content),
+      content: lost(visit.role, message.content),
     });
   }
   return usage;
@@ -164,7 +189,7 @@ export const take: Taker = async (s, t, site) => {
   if (!t.visit.calls.length)
     throw new RunError("The installed app did not use the site's tools.");
   if (t.visit.posts.length || !unseen(text)) return usage;
-  const second = await go(t.opening + "\n\n" + lost(text));
+  const second = await go(t.opening + "\n\n" + lost(t.visit.role, text));
   const sum = (key: "prompt_tokens" | "completion_tokens") =>
     (usage[key] ?? 0) + (second.usage[key] ?? 0);
   return {
@@ -180,8 +205,8 @@ export function turns(
   taker: Taker = take,
 ) {
   const visits = new Map<string, Visit>();
-  const again = new Map<string, Reason>();
-  function start(q: string, id: string, reason: Reason) {
+  const again = new Map<string, [Reason, Role]>();
+  function start(q: string, id: string, reason: Reason, role: Role = "member") {
     const question = s.live(q);
     const who = s.one("SELECT * FROM profiles WHERE id=?", id) as
       Profile | undefined;
@@ -198,13 +223,13 @@ export function turns(
     );
     if (busy) {
       // It may have read the thread already, so give it another turn after this.
-      again.set(q + id, reason);
+      again.set(q + id, [reason, role]);
       return;
     }
     check(active.size < 6, 429);
     const key = randomUUID();
     const spec: RequestSpec = {
-      ...{ version, key, purpose: "turn", persona: who },
+      ...{ version, key, purpose: "turn", persona: who, role },
       ...{ provider: who.provider, model: who.model, route: who.route },
     };
     s.run(
@@ -221,10 +246,10 @@ export function turns(
       AbortSignal.timeout(5 * 60_000),
     ]);
     const token = randomBytes(24).toString("hex");
-    const visit: Visit = { q, who, run: key, calls: [], posts: [] };
+    const visit: Visit = { q, who, role, run: key, calls: [], posts: [] };
     visits.set(token, visit);
-    const system = member(s, who.card);
-    const opening = `You are ${who.name}. You were called to the question "${question.title}". ${reasons[reason]} Start with read_thread. Reply with post_comment, post_answer or edit_post: nothing else you write is seen.`;
+    const system = (role === "moderator" ? moderator : member)(s, who.card);
+    const opening = `You are ${who.name}. You were called to the question "${question.title}". ${reasons[reason]} Start with read_thread. Reply with ${posting[role]}: nothing else you write is seen.`;
     const finish = (state: string, usage: unknown, error: string | null) => {
       if (!s.db.isOpen) return;
       const { calls, posts } = visit;
@@ -258,7 +283,7 @@ export function turns(
         again.delete(q + id);
         if (next && s.db.isOpen && !control.signal.aborted)
           try {
-            start(q, id, next);
+            start(q, id, ...next);
           } catch {
             // The question or voice was deleted meanwhile.
           }

@@ -18,6 +18,10 @@ export const promptText: Record<PromptName, [string, string]> = {
     "When a voice should comment instead of answering.",
   ],
   answer: ["How to answer", "Used for answers and follow-ups."],
+  moderator: [
+    "How to moderate",
+    "Used when a voice checks your question instead of answering it.",
+  ],
   judge: ["Judge rubric", "Used to compare anonymous answers."],
 };
 @Component({

@@ -17,7 +17,7 @@ import {
   type Publication,
   publicCopy,
   redact,
-  withoutImages,
+  forPublic,
 } from "../contracts/index.ts";
 import { fingerprint } from "./provider.ts";
 import { type Store, check } from "./store.ts";
@@ -144,9 +144,9 @@ function sources(s: Store) {
       selected: answers.map((a) => a.id),
       copy: publicCopy.parse({
         title: page.title,
-        body: withoutImages(page.body),
+        body: forPublic(page.body),
         tags: s.canonical(page.tags),
-        answers: answers.map((a) => withoutImages(a.body)),
+        answers: answers.map((a) => forPublic(a.body)),
       }),
     };
   });

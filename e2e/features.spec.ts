@@ -198,6 +198,46 @@ test("find a feature from Help and follow it", async ({ page }) => {
   await page.reload();
   await expect(page.getByLabel("About you")).toHaveValue("Debian, Python 3.12");
 });
+test("import a profile, take its suggestions and correct one", async ({
+  page,
+}) => {
+  const found = {
+    ...{ login: "octocat", url: "https://github.com/octocat", name: "Octo" },
+    ...{ bio: "Mascot", since: "2011-01-25", repos: 8, stars: 40 },
+    languages: [{ name: "Ruby", repos: 5 }],
+    projects: [{ name: "spoon", about: "A fork", language: "Ruby", stars: 9 }],
+    fetched: "2026-12-23",
+  };
+  await page.route("**/api/lookup", (route) =>
+    route.fulfill({
+      json: route.request().postDataJSON().who.includes("octocat")
+        ? { github: found }
+        : { problem: "No such profile." },
+    }),
+  );
+  await page.goto("/profile");
+  const name = page.getByLabel("GitHub", { exact: true });
+  await name.fill("nobody");
+  await page.getByRole("button", { name: "Import GitHub" }).click();
+  await expect(page.getByRole("alert")).toContainText("No such profile.");
+  await name.fill("octocat");
+  await page.getByRole("button", { name: "Import GitHub" }).click();
+  await expect(page.getByText("A fork")).toBeVisible();
+  await page.getByRole("button", { name: "+ ruby · Comfortable" }).click();
+  await page.getByLabel("Level ruby").selectOption("learning");
+  await page.getByLabel("Add a skill").fill("SQL");
+  await page.getByLabel("Add a skill").press("Enter");
+  await page.getByLabel("Experience").selectOption("some");
+  await accessible(page);
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Saved", { exact: true }).last()).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel("Level ruby")).toHaveValue("learning");
+  await expect(page.getByLabel("Level sql")).toHaveValue("comfortable");
+  await page.getByRole("button", { name: "Remove GitHub" }).click();
+  await expect(page.getByText("A fork")).toHaveCount(0);
+  await expect(page.getByLabel("Level ruby")).toBeVisible();
+});
 test("an older server is called out", async ({ page }) => {
   await page.route("**/api/session", async (route) => {
     const { session } = await (await route.fetch()).json();
@@ -205,4 +245,30 @@ test("an older server is called out", async ({ page }) => {
   });
   await page.goto("/");
   await expect(page.getByText(/an older copy is still running/)).toBeVisible();
+});
+test("a moderator asks, then suggests an edit that the author finishes", async ({
+  page,
+}) => {
+  await ask(page, "Why is my report slow?");
+  await post(page);
+  await page.getByRole("button", { name: "Check my question" }).click();
+  await expect(page.getByText("what exactly is slow or failing")).toBeVisible();
+  const reply = page.getByLabel("Add a comment").first();
+  await reply.fill("The totals query takes 40 s. I expected 2 s.");
+  await reply.press("Control+Enter");
+  const card = page.getByRole("region", { name: "Suggested edit" });
+  await expect(card.locator("ins")).toContainText("40 s");
+  await accessible(page);
+  await card.getByRole("button", { name: "Use this edit" }).click();
+  await expect(page.getByLabel("Details · Markdown")).toHaveValue(/40 s/);
+  await post(page);
+  await expect(card).toHaveCount(0);
+  await expect(page.locator("article").first()).toContainText("40 s");
+  await page.getByRole("button", { name: "Check my question" }).click();
+  await expect(card).toBeVisible();
+  await card.getByRole("button", { name: "Reject" }).click();
+  await expect(card).toHaveCount(0);
+  await expect(page.getByText("Your question is unchanged.")).toBeVisible();
+  await page.getByRole("button", { name: "Bring back" }).click();
+  await expect(card).toBeVisible();
 });

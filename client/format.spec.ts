@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { compare } from "./changes";
 import { format, type Format } from "./format";
 import { markdown } from "./markdown";
 function run(kind: Format, text: string, from: number, to = from) {
@@ -37,10 +38,36 @@ describe("rendering", () => {
     for (const url of ["https://example.com/x.png", "/images/../api/key"])
       expect(markdown(`![x](${url})`)).not.toContain("<img");
   });
+  it("links to other questions and nowhere else on this site", () => {
+    expect(markdown(`[Old](/q/${id})`)).toContain(`href="/q/${id}"`);
+    for (const url of ["/api/shutdown", "/q/../api/key", "//evil.test"])
+      expect(markdown(`[x](${url})`)).not.toContain("href");
+  });
   it("colours named languages and escapes their content", () => {
     const html = markdown("```python\nx = '<b>'\n```");
     expect(html).toContain("hljs-string");
     expect(html).not.toContain("<b>");
     expect(markdown("```nonsense\n<b>\n```")).toContain("&lt;b&gt;");
+  });
+});
+describe("showing changes", () => {
+  const marked = (a: string, b: string) =>
+    compare(a, b).map((p) => (p.added ? "+" : p.removed ? "-" : "") + p.value);
+  it("marks words in a small edit and keeps a rewrite readable", () => {
+    expect(marked("Version 1.24 on Debian", "Version 1.26 on Debian")).toEqual([
+      "Version 1.",
+      "-24",
+      "+26",
+      " on Debian",
+    ]);
+    expect(marked("python help pls", "How can I read three columns?")).toEqual([
+      "-python help pls",
+      "\n\n",
+      "+How can I read three columns?",
+    ]);
+    expect(marked("", "New")).toEqual(["+New"]);
+    expect(
+      marked("Same start.", "Same start. And more words after it.")[0],
+    ).toBe("Same start.");
   });
 });

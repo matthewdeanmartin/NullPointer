@@ -14,3 +14,5 @@ and this project follows [Semantic Versioning](https://semver.org/).
 - Compare revisions, merge tags, and delete and restore questions, answers and comments.
 - Export reviewed questions as a static website.
 - Interface in English and Spanish.
+- Tell the models who they are talking to. Set your experience and skills, or import your public GitHub or Stack Overflow profile for suggestions.
+- Have your question checked. A moderator suggests edits and asks for what is missing. You use or reject each edit, and nothing is ever closed.

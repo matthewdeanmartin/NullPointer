@@ -91,6 +91,10 @@ export function consider(
     return comment(
       "Would a direct answer have told you whether your own idea was right?",
     );
+  if (reason === "check")
+    return comment(
+      "If a stranger read only this, would they know what you tried, what happened and what you expected instead?",
+    );
   if (!mine.length) {
     const about = [q.title, q.body, words].join(" ");
     return comment(

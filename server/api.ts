@@ -20,6 +20,7 @@ import {
   tagName,
   type CliName,
   type Profile,
+  type Role,
   type Settings,
 } from "../contracts/index.ts";
 import { parseQuery } from "../contracts/query.ts";
@@ -43,6 +44,8 @@ import {
   signIn,
   validPath,
 } from "./cli.ts";
+import { sources } from "../contracts/person.ts";
+import { LookupError, lookUp } from "./people.ts";
 import { defaults, prompts } from "./prompts.ts";
 import { take, turns, type Reason, type Taker } from "./turn.ts";
 import { wakes } from "../contracts/wake.ts";
@@ -227,6 +230,8 @@ export async function api(
       prompts: prompts(s),
       defaults,
       about: s.setting("about"),
+      person: s.person(),
+      moderation: s.moderation(),
     };
   }
   app.get("/api/settings", async () => preferences());
@@ -244,6 +249,11 @@ export async function api(
         : s.run("DELETE FROM settings WHERE key=?", key);
     s.tx(() => {
       if (input.about !== undefined) put("about", input.about);
+      if (input.person) put("person", JSON.stringify(input.person));
+      if (input.moderation) {
+        put("moderation.voice", input.moderation.voice);
+        put("moderation.auto", input.moderation.auto ? "1" : "");
+      }
       if (input.autodetect !== undefined)
         put("autodetect", input.autodetect ? "1" : "0");
       for (const [k, v] of Object.entries(input.paths ?? {}))
@@ -253,6 +263,16 @@ export async function api(
         put("prompt." + k, v === defaults[k as keyof typeof defaults] ? "" : v);
     });
     return preferences();
+  });
+  // Problems are ordinary answers here, so the page can say what to change.
+  app.post("/api/lookup", async (req) => {
+    const input = z
+      .strictObject({ source: z.enum(sources), who: z.string().max(300) })
+      .parse(req.body);
+    return lookUp(input.source, input.who).catch((e) => {
+      if (e instanceof LookupError) return { problem: e.message };
+      throw e;
+    });
   });
   const program = (name: CliName) => locate(name, cliPath(s, name));
   app.get("/api/cli", async () => ({
@@ -284,10 +304,47 @@ export async function api(
   app.get("/api/key", async () => ({
     configured: Boolean(await (await keyring()).getPassword()),
   }));
+  /** The chosen moderator, or the active voice if that one is gone. */
+  function moderate(q: string) {
+    const { voice } = s.moderation();
+    const who =
+      s.one("SELECT id FROM profiles WHERE id=? AND model<>''", voice)?.id ??
+      s.one("SELECT active FROM preferences").active;
+    voices.start(q, who, "check", "moderator");
+  }
+  app.post("/api/q/:id/moderate", async (req) => {
+    const q = z.object({ id }).parse(req.params).id;
+    moderate(q);
+    return s.thread(q);
+  });
+  app.post("/api/q/:id/suggestion", async (req) => {
+    const q = z.object({ id }).parse(req.params).id;
+    const input = z
+      .strictObject({ id, state: z.enum(["used", "dismissed", "open"]) })
+      .parse(req.body);
+    s.live(q);
+    check(
+      s.run(
+        // Only a rejection can be undone. A used one is already in the editor.
+        "UPDATE suggestions SET state=? WHERE id=? AND q=? AND state=?",
+        input.state,
+        input.id,
+        q,
+        input.state === "open" ? "dismissed" : "open",
+      ).changes,
+    );
+    return s.thread(q);
+  });
   app.post("/api/q/:id/submit", async (req) => {
     const q = z.object({ id }).parse(req.params).id;
-    const input = z.object({ version }).parse(req.body);
+    const input = z
+      .object({ version, asking: z.boolean().optional() })
+      .parse(req.body);
     s.tx(() => s.snapshot(q, input.version));
+    // Once per question. A voice about to answer asks for what it needs itself.
+    const first =
+      s.one("SELECT count(*) n FROM revisions WHERE q=?", q).n === 1;
+    if (first && !input.asking && s.moderation().auto) moderate(q);
     return s.thread(q);
   });
   app.post("/api/tag", async (req) => {
@@ -502,7 +559,18 @@ export async function api(
       if (a.action !== "bookmark" && a.action !== "vote")
         s.run("UPDATE questions SET updated=CURRENT_TIMESTAMP WHERE id=?", q);
     });
-    for (const [who, why] of call) voices.start(q, who, why);
+    for (const [who, why] of call) {
+      // Replying to a moderator keeps it moderating. Naming a voice asks it to
+      // help as a member.
+      const last = posts
+        .filter((p) => p.bot === who && p.type === "comment" && !p.deleted)
+        .at(-1);
+      const spec =
+        why === "reply" && last?.run && !("parent" in a && a.parent)
+          ? s.one("SELECT spec FROM runs WHERE key=?", last.run)?.spec
+          : undefined;
+      voices.start(q, who, why, spec && (JSON.parse(spec).role as Role));
+    }
     return s.thread(q);
   });
   app.post("/api/q/:id/turn", async (req) => {

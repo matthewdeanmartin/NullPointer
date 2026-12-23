@@ -50,6 +50,7 @@ Install Hugo **0.172.3** on PATH for site builds and the full test suite. Readin
    Similar past questions appear as you type the title. Link one, or choose **Same question, discard this draft**. The draft moves to deleted questions, where you can restore it. The editor has formatting buttons, a live preview and colored code. Paste or choose an image and describe it. Hidden photo data such as location is removed.
 2. Select **Post question** to keep it to yourself, or **Post and ask** to give the active voice a turn. A voice is a model with a name. It reads the thread and then comments, answers or both. Practice is a free offline simulator that shows how this works.
 3. If a voice asks for something, reply in a comment. It gets another turn with the whole thread in view. Write @ and a name to bring in someone else. The line under the comment box shows who it will reach.
+   **Check my question** asks a moderator to look instead. It suggests edits and asks for what is missing, and it cannot answer or close anything. **Use this edit** opens the change in the editor, and **Reject** leaves your question alone. In **Settings → Moderation**, choose who moderates and whether every new question is checked.
 4. Try the answer and choose **Record outcome**. If it did not work, the voice that wrote it gets a turn to fix it. It can edit its answer, and **Edit history** shows the change. **Compare answers** sends two to five answers in shuffled order to a judge.
 5. Post your own solution at any time. Accept one answer and separately record what worked in your environment. Mark answers **Helped** or **Didn't help**. Answers that worked for you come first, and you can sort by date instead. Search by error fragment, or put exact text in quotes.
 
@@ -63,7 +64,7 @@ Install Hugo **0.172.3** on PATH for site builds and the full test suite. Readin
 
 ## Navigation
 
-**Help** lists every feature with a link and a search box. It also shows the instructions in use. Edit those instructions in **Settings → Prompts and rubrics**. Describe your system and experience in **Profile → About you**, which voices can read.
+**Help** lists every feature with a link and a search box. It also shows the instructions in use. Edit those instructions in **Settings → Prompts and rubrics**. In **Profile**, describe your system, set your skills, or import your public GitHub or Stack Overflow profile for suggestions. Voices use it to skip what you know and explain what you do not.
 
 Search understands `[tag]`, `is:verified`, `answers:0`, `pointer:cooking`, `type:debugging`, `"exact phrase"` and `-word`. Help lists them all. **Literal search** treats everything you type as exact text.
 

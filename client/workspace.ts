@@ -26,6 +26,7 @@ import {
   type RequestSpec,
   type Run,
   type Copy,
+  type Suggestion,
   type Profile,
   simulator,
   defaultModel,
@@ -35,12 +36,14 @@ import {
 import { wakes } from "../contracts/wake.ts";
 import { api, demo, desktop, outdated, reset, service } from "./api";
 import { Changes } from "./changes";
+import { About } from "./person";
 import { cache, Connection } from "./connection";
 import { Editor } from "./editor";
 import { SimilarQuestions } from "./similar";
 import { Help } from "./help";
 import { Prompts } from "./prompts";
 import { markdown } from "./markdown";
+import { Moderation, SuggestedEdit } from "./moderation";
 import { translate } from "./translations";
 
 const prices = new Map<
@@ -91,10 +94,13 @@ type Site = {
     RouterLink,
     NgTemplateOutlet,
     JsonPipe,
+    About,
     Changes,
     Connection,
     Editor,
     Help,
+    Moderation,
+    SuggestedEdit,
     SimilarQuestions,
     Prompts,
   ],
@@ -127,7 +133,6 @@ export class Workspace {
   reset = reset;
   service = service;
   desktop = desktop;
-  about = "";
   switchLanguage(value: string) {
     document.documentElement.lang = this.lang = value;
     localStorage.setItem("language", value);
@@ -496,8 +501,6 @@ export class Workspace {
           const profile = this.profiles.find((p) => p.id === wanted);
           if (profile) this.configure(profile);
         }
-        if (this.page === "profile")
-          this.about = (await api("settings")).about ?? "";
         if (this.page === "users" && !cache())
           void api("cli")
             .then((data) => {
@@ -856,11 +859,55 @@ export class Workspace {
       this.configure(who);
       return;
     }
-    if (this.edit) await this.done();
+    if (this.edit) await this.done(true);
     if (this.edit) return;
     void this.work(async () => {
       if (!(await this.flush())) return;
       this.setThread(await api(this.path("turn"), { who: who.id }));
+    });
+  }
+  /** Asks the moderator to look. It can only suggest and ask. */
+  moderate() {
+    void this.work(async () => {
+      if (!(await this.flush())) return;
+      this.setThread(await api(this.path("moderate"), {}));
+    });
+  }
+  get moderating() {
+    return this.current()?.runs.some(
+      (r) => r.state === "running" && r.role === "moderator",
+    );
+  }
+  /** True once the newest check of this version found nothing to change. */
+  get looksGood() {
+    const q = this.current()!;
+    const last = q.runs.find((r) => r.role === "moderator");
+    return (
+      last?.state === "done" &&
+      last.version === q.version &&
+      !JSON.parse(last.result || "{}").posts?.length
+    );
+  }
+  undoReject(id: string) {
+    void this.work(async () =>
+      this.setThread(await api(this.path("suggestion"), { id, state: "open" })),
+    );
+  }
+  decide(s: Suggestion, state: "used" | "dismissed") {
+    void this.work(async () => {
+      const q = await api<Thread>(this.path("suggestion"), { id: s.id, state });
+      this.setThread(q);
+      if (state === "dismissed") {
+        this.notice.set(this.t("Edit rejected. Your question is unchanged."));
+        return;
+      }
+      const { tags, ...rest } = s.content;
+      this.form.patchValue({
+        ...rest,
+        ...(tags ? { tags: tags.join(", ") } : {}),
+      });
+      this.edit = true;
+      this.focus("title");
     });
   }
   working(id: string) {
@@ -911,13 +958,7 @@ export class Workspace {
           ? "Signed out"
           : "";
   }
-  saveAbout() {
-    void this.work(async () => {
-      await api("settings", { about: this.about });
-      this.notice.set(this.t("Saved"));
-    });
-  }
-  async done() {
+  async done(asking = false) {
     if (
       !this.form.controls.pointer.value.trim() ||
       !this.form.controls.title.value.trim()
@@ -931,7 +972,10 @@ export class Workspace {
     if (await this.flush()) {
       try {
         this.setThread(
-          await api(this.path("submit"), { version: this.current()!.version }),
+          await api(this.path("submit"), {
+            version: this.current()!.version,
+            asking,
+          }),
         );
         this.account(await api("account"));
       } catch (e) {

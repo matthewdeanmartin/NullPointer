@@ -124,7 +124,13 @@ export class Help {
   t = (key: string) => translate(key, this.lang());
   markdown = markdown;
   text = promptText;
-  shown: PromptName[] = ["review", "boundaries", "answer", "judge"];
+  shown: PromptName[] = [
+    "review",
+    "boundaries",
+    "answer",
+    "moderator",
+    "judge",
+  ];
   settings = signal<Settings | null>(null);
   term = signal("");
   found = computed(() => {

@@ -5,6 +5,11 @@ import { randomUUID } from "node:crypto";
 import { drizzle } from "drizzle-orm/sqlite-proxy";
 import { sqliteTable, text } from "drizzle-orm/sqlite-core";
 import { asc } from "drizzle-orm";
+import {
+  nobody,
+  person as personSchema,
+  type Person,
+} from "../contracts/person.ts";
 import { keywords, parseQuery, type State } from "../contracts/query.ts";
 import {
   blank,
@@ -52,7 +57,7 @@ export function store(dir: string) {
     return file;
   }
   const schema = one("pragma user_version").user_version;
-  check(schema <= 5);
+  check(schema <= 6);
   if (!schema) {
     if (one("select count(*) n from sqlite_master").n) backup();
     tx(() =>
@@ -89,6 +94,12 @@ export function store(dir: string) {
     } finally {
       db.exec("PRAGMA foreign_keys=ON");
     }
+  }
+  if (schema < 6) {
+    if (schema) backup();
+    tx(() =>
+      db.exec(readFileSync(new URL("./006.sql", import.meta.url), "utf8")),
+    );
   }
   const orm = drizzle(async (sql, params) => {
     const statement = db.prepare(sql);
@@ -313,6 +324,20 @@ export function store(dir: string) {
   }
   const setting = (key: string): string =>
     one("SELECT value FROM settings WHERE key=?", key)?.value ?? "";
+  const moderation = () => ({
+    voice: setting("moderation.voice"),
+    auto: setting("moderation.auto") === "1",
+  });
+  /** A profile saved by another version starts empty instead of failing. */
+  function person(): Person {
+    const saved = setting("person");
+    if (!saved) return nobody;
+    try {
+      return personSchema.parse(JSON.parse(saved));
+    } catch {
+      return nobody;
+    }
+  }
   function thread(q: string): Thread {
     const p = one("SELECT slug,base,copy FROM publications WHERE q=?", q);
     return {
@@ -338,6 +363,20 @@ export function store(dir: string) {
         version: r.version,
         created: r.created,
       })),
+      // A suggestion for an older version no longer fits.
+      suggestions: all(
+        "SELECT * FROM suggestions WHERE q=? AND state='open' AND version=(SELECT version FROM questions WHERE id=?) ORDER BY rowid",
+        q,
+        q,
+      ).map(({ id, author, why, content, created }) => ({
+        ...{ id, author, why, created },
+        content: JSON.parse(content),
+      })),
+      rejected: one(
+        "SELECT id FROM suggestions WHERE q=? AND state='dismissed' AND version=(SELECT version FROM questions WHERE id=?) ORDER BY rowid DESC LIMIT 1",
+        q,
+        q,
+      )?.id,
       runs: all("SELECT * FROM runs WHERE q=? ORDER BY rowid DESC", q).map(
         (r) => ({
           ...JSON.parse(r.spec),
@@ -419,7 +458,7 @@ export function store(dir: string) {
     check(item.deleted && !item.published);
     check(!one("SELECT key FROM runs WHERE q=? AND state='running'", q));
     const texts =
-      "SELECT id q,draft t FROM questions UNION ALL SELECT q,content FROM revisions UNION ALL SELECT q,body FROM posts UNION ALL SELECT p.q,e.body FROM edits e JOIN posts p ON p.id=e.post";
+      "SELECT id q,draft t FROM questions UNION ALL SELECT q,content FROM revisions UNION ALL SELECT q,body FROM posts UNION ALL SELECT p.q,e.body FROM edits e JOIN posts p ON p.id=e.post UNION ALL SELECT q,content FROM suggestions";
     const images = (sql: string, ...args: string[]) =>
       new Set<string>(
         all(sql, ...args).flatMap(
@@ -443,6 +482,7 @@ export function store(dir: string) {
       run("UPDATE runs SET retry=NULL WHERE q=?", q);
       run("DELETE FROM runs WHERE q=?", q);
       run("DELETE FROM links WHERE q=? OR target=?", q, q);
+      run("DELETE FROM suggestions WHERE q=?", q);
       for (const table of ["exports", "publications", "public_ids"])
         run("DELETE FROM " + table + " WHERE q=?", q);
       run("DELETE FROM questions WHERE id=?", q);
@@ -506,6 +546,8 @@ export function store(dir: string) {
   return {
     amend,
     setting,
+    person,
+    moderation,
     canonical,
     live,
     merge,

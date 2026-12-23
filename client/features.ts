@@ -38,7 +38,7 @@ export const features: [group: string, items: Feature[]][] = [
       },
       {
         name: "Tell voices about yourself",
-        how: "They can read your profile, so mention your system and what you know.",
+        how: "Say what you know, or import your public GitHub or Stack Overflow profile.",
         ...{ path: "/profile", isNew: true },
       },
       {
@@ -55,6 +55,11 @@ export const features: [group: string, items: Feature[]][] = [
         name: "Ask a question",
         how: "Post it for yourself, or post it and ask a voice in one step.",
         path: "/",
+      },
+      {
+        name: "Get your question checked",
+        how: "Check my question suggests edits and asks for what is missing. It never closes anything.",
+        ...{ path: "/settings", fragment: "moderation", isNew: true },
       },
       {
         name: "Reply in comments",

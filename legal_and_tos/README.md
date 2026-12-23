@@ -186,6 +186,15 @@ combination of distinctive choices. The first NullPointer UI combined several of
 User posts on Stack Exchange are licensed under Creative Commons BY-SA. Any future import feature must
 keep attribution and share-alike terms, and must not mix imported text into published pages silently.
 
+## Importing profiles
+
+**Profile → Profiles elsewhere** reads public pages through GitHub's REST API and the Stack Exchange API, without a sign-in or key. It runs only when the author selects **Import** or **Update**.
+
+- It leaves out the email, location and company fields. A bio is copied as written, so it can still contain them. The author sees it and can remove the import.
+- Each copy links to its source. Text on Stack Exchange is licensed under Creative Commons BY-SA.
+- Both services limit anonymous use: 60 requests an hour at GitHub, 300 a day at Stack Exchange. An import takes 2 to 4.
+- The site names appear as plain text only. The Stack Exchange API terms were not readable by script on 2026-12-23. Read [them](https://stackoverflow.com/legal/api-terms-of-use) before adding more than this.
+
 ## USWDS
 
 The installed package's `LICENSE.md` says GSA's work is public domain (CC0 worldwide), while the bundled

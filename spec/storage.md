@@ -19,6 +19,7 @@ The source of truth is the private SQLite database. The [first migration](../ser
 | Vote | One value per answer: helped, did not help or none. It only affects order and never counts as verification. |
 | Synonym | A merged tag name points at one current tag. Merging rewrites drafts without a new version, so reviews stay valid. Submitted revisions keep the old name, and publication translates it. |
 | Image | PNG, JPEG or WebP bytes in SQLite under a random name, so backups include them. The browser redraws each image first, which drops metadata. Requests and public copies contain only the description. |
+| Suggested edit | The [sixth migration](../server/006.sql) stores a moderator's proposed changes for one version of a question. Using one only fills the editor. Rejected ones are kept, shown to voices and refused if repeated. A suggestion disappears when the question changes. |
 
 ## Request lifecycle
 

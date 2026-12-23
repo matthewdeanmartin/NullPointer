@@ -267,10 +267,10 @@ describe("images", () => {
   });
   it("shows voices and public pages the description, never the image", () => {
     const { s } = ctx;
-    const body = `See ![a red error](/images/${randomUUID()})`;
+    const body = `See ![a red error](/images/${randomUUID()}) and [this](/q/${randomUUID()})`;
     const q = add({ title: "What is this?", body }, body);
     const visit: Visit = {
-      ...{ q, who: simulator, run: "" },
+      ...{ q, who: simulator, role: "member", run: "" },
       calls: [],
       posts: [],
     };
@@ -281,6 +281,9 @@ describe("images", () => {
     expect(seen + JSON.stringify(siteSource(s).copies)).not.toContain(
       "/images/",
     );
+    const copies = JSON.stringify(siteSource(s).copies);
+    expect(copies).toContain("and this");
+    expect(copies).not.toContain("/q/");
   });
 });
 it("upgrades a version 3 profile", () => {

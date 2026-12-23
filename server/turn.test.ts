@@ -161,7 +161,11 @@ it("reads past questions and the profile, but not drafts or deleted ones", async
   ctx.s.tx(() =>
     ctx.s.save(old, 1, { ...blank, pointer: "P", title: "Locked UNSENT" }),
   );
-  await send("settings", { about: "I run Debian" });
+  const skills = [{ name: "SQL", level: "learning" }];
+  await send("settings", {
+    about: "I run Debian",
+    person: { experience: "some", skills, github: null, stackoverflow: null },
+  });
   let seen: any[] = [];
   act = async (tool) => {
     seen = [
@@ -170,6 +174,7 @@ it("reads past questions and the profile, but not drafts or deleted ones", async
       await tool("read_question", { id: old }),
       await tool("read_question", { id: gone }),
       await tool("read_profile"),
+      await tool("read_thread"),
     ];
   };
   await send(`q/${q}/turn`, { who: pat });
@@ -178,7 +183,122 @@ it("reads past questions and the profile, but not drafts or deleted ones", async
   expect(seen[1]).toEqual([]);
   expect(seen[2].title).toBe("Locked database");
   expect(seen[3].error).toBeTruthy();
-  expect(seen[4]).toMatchObject({ about: "I run Debian", questions: 2 });
+  const asker = { experience: "has some experience", learning: ["sql"] };
+  expect(seen[4]).toMatchObject({
+    ...{ about: "I run Debian", questions: 2 },
+    ...asker,
+  });
+  expect(seen[5].asker).toEqual(asker);
+});
+it("suggests an edit the author can use, and cannot answer or change anything", async () => {
+  const picture = `![the error](/images/${randomUUID()})`;
+  const q = add({ title: "Help", body: "It broke\n\n" + picture });
+  await send("settings", { moderation: { voice: pat, auto: false } });
+  let results: any[] = [];
+  act = async (tool) => {
+    results = [
+      await tool("post_answer", { text: "Restart it" }),
+      await tool("suggest_edit", { why: "Same", title: "Help" }),
+      await tool("suggest_edit", { why: "Lost it", details: "It broke" }),
+      await tool("suggest_edit", {
+        ...{ why: "Says what broke", title: "Why did it break?" },
+        details: "[Image not included: the error]\n\nIt broke",
+      }),
+    ];
+  };
+  await send(`q/${q}/moderate`, {});
+  await settle();
+  const { suggestions, posts, title, version, runs } = ctx.s.thread(q);
+  expect(results.slice(0, 3).every((r) => r.error)).toBe(true);
+  expect(results[2].error).toContain("the error");
+  expect(posts).toEqual([]);
+  expect([title, version]).toEqual(["Help", 1]);
+  expect(suggestions).toHaveLength(1);
+  expect(suggestions[0].content).toEqual({
+    ...{ title: "Why did it break?", body: picture + "\n\nIt broke" },
+  });
+  expect(runs[0].role).toBe("moderator");
+  expect(turnsTaken[0].system).toContain("You are the moderator");
+  const { id } = suggestions[0];
+  await send(`q/${q}/suggestion`, { id, state: "used" });
+  await send(`q/${q}/suggestion`, { id, state: "dismissed" }, 409);
+  expect(ctx.s.thread(q).suggestions).toEqual([]);
+});
+it("limits a moderator to one comment and repairs its links", async () => {
+  const q = add({ title: "Again?" });
+  const old = add({ title: "Before" });
+  let second: any;
+  act = async (tool) => {
+    await tool("post_comment", { text: `See [Before](question:${old})` });
+    second = await tool("post_comment", { text: "All done!" });
+  };
+  await send("settings", { moderation: { voice: pat, auto: false } });
+  await send(`q/${q}/moderate`, {});
+  await settle();
+  expect(second.error).toContain("One comment");
+  expect(ctx.s.thread(q).posts.map((p) => p.body)).toEqual([
+    `See [Before](/q/${old})`,
+  ]);
+});
+it("remembers a rejected edit, will not repeat it, and can bring it back", async () => {
+  const q = add({ title: "Help" });
+  await send("settings", { moderation: { voice: pat, auto: false } });
+  let seen: any;
+  let again: any;
+  act = async (tool) => {
+    seen = await tool("read_thread");
+    again = await tool("suggest_edit", { why: "Clear", title: "Better" });
+  };
+  await send(`q/${q}/moderate`, {});
+  await settle();
+  const { id } = ctx.s.thread(q).suggestions[0];
+  await send(`q/${q}/suggestion`, { id, state: "dismissed" });
+  await send(`q/${q}/moderate`, {});
+  await settle();
+  expect(seen.rejected_edits).toEqual([
+    { by: "Pat", why: "Clear", changes: { title: "Better" } },
+  ]);
+  expect(again.error).toContain("already rejected");
+  const thread = ctx.s.thread(q);
+  expect([thread.title, thread.suggestions.length]).toEqual(["Help", 0]);
+  await send(`q/${q}/suggestion`, { id: thread.rejected!, state: "open" });
+  expect(ctx.s.thread(q).suggestions[0].id).toBe(id);
+});
+it("keeps moderating in replies, and lets a member step in when named", async () => {
+  const q = add({ title: "Slow" });
+  act = async (tool, t) => {
+    if (t.visit.role === "moderator")
+      await tool("post_comment", { text: "How slow?" });
+  };
+  await send("settings", { moderation: { voice: pat, auto: false } });
+  await send(`q/${q}/moderate`, {});
+  await settle();
+  expect(ctx.s.get(q).status).toBe("revise");
+  await say(q, "Nine seconds");
+  await settle();
+  await say(q, "@Pat now please answer");
+  await settle();
+  expect(turnsTaken.map((t) => t.visit.role)).toEqual([
+    ...["moderator", "moderator", "member"],
+  ]);
+});
+it("checks a new question once when asked to, and not when a voice will answer", async () => {
+  await send("settings", { moderation: { voice: pat, auto: true } });
+  const make = () => {
+    const q = randomUUID();
+    ctx.s.tx(() => ctx.s.create(q, { ...blank, pointer: "P", title: "Why?" }));
+    return q;
+  };
+  const q = make();
+  await send(`q/${q}/submit`, { version: 1 });
+  await settle();
+  expect(turnsTaken).toHaveLength(1);
+  const draft = { ...blank, pointer: "P", title: "Why, though?" };
+  await send(`q/${q}/save`, { version: 1, draft });
+  await send(`q/${q}/submit`, { version: 2 });
+  await send(`q/${make()}/submit`, { version: 1, asking: true });
+  await settle();
+  expect(turnsTaken).toHaveLength(1);
 });
 it("wakes only who the author spoke to", async () => {
   const q = add({ title: "Who?" });

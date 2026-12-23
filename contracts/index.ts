@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { person, type Person } from "./person.ts";
 export const kinds = ["general", "debugging", "concept", "comparison"] as const;
 export const filters = [
   "all",
@@ -56,15 +57,27 @@ export interface Cli {
   method?: string;
   instructions?: string;
 }
-export const promptNames = ["boundaries", "review", "answer", "judge"] as const;
+export const promptNames = [
+  "boundaries",
+  "review",
+  "answer",
+  "moderator",
+  "judge",
+] as const;
+/** A member answers. A moderator only helps the author improve the question. */
+export type Role = "member" | "moderator";
 export type PromptName = (typeof promptNames)[number];
 /** Must match between page and server. Raise it with each change to the API. */
-export const apiVersion = 5;
+export const apiVersion = 7;
 export const efforts = ["", "low", "medium", "high"] as const;
 const path = z.string().trim().max(1000);
 export const settings = z.strictObject({
   autodetect: z.boolean().optional(),
   about: z.string().trim().max(4000).optional(),
+  person: person.optional(),
+  moderation: z
+    .strictObject({ voice: z.string().max(60), auto: z.boolean() })
+    .optional(),
   paths: z.strictObject({ claude: path, codex: path }).partial().optional(),
   prompts: z
     .partialRecord(z.enum(promptNames), z.string().trim().max(6000))
@@ -76,6 +89,9 @@ export interface Settings {
   prompts: Record<PromptName, string>;
   defaults: Record<PromptName, string>;
   about: string;
+  person: Person;
+  /** An empty voice means whichever one is active. */
+  moderation: { voice: string; auto: boolean };
 }
 export const defaultModel = "openai/gpt-6-luna";
 /** First-party hosts. Other authors' models run on many hosts, so none is assumed. */
@@ -110,6 +126,7 @@ export const request = z.strictObject({
   model: z.string().trim().min(1).max(160),
   persona: profile.optional(),
   route: z.string().max(100),
+  role: z.enum(["member", "moderator"]).optional(),
   candidates: z.array(id).min(2).max(5).optional(),
 });
 export type RequestSpec = z.infer<typeof request>;
@@ -144,6 +161,9 @@ export const withoutImages = (text: string) =>
     (_, alt) =>
       "[Image not included" + (alt.trim() ? ": " + alt.trim() : "") + "]",
   );
+/** Links between questions only lead somewhere inside this notebook. */
+export const forPublic = (text: string) =>
+  withoutImages(text).replace(/\[([^\]]*)\]\(\/q\/[^)]*\)/g, "$1");
 /** A past question that may already answer the one being written. */
 export interface Similar {
   id: string;
@@ -197,7 +217,18 @@ export interface Run extends RequestSpec {
   result: string | null;
   error: string | null;
 }
+/** Only the parts of the question it would change. */
+export interface Suggestion {
+  id: string;
+  author: string;
+  why: string;
+  content: Partial<Pick<Draft, "title" | "body" | "tags" | "kind">>;
+  created: string;
+}
 export interface Thread extends Summary {
+  suggestions: Suggestion[];
+  /** The last rejected suggestion that would still fit, so it can be undone. */
+  rejected?: string;
   posts: Post[];
   revisions: (Draft & { version: number; created: string })[];
   runs: Run[];

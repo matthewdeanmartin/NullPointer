@@ -41,7 +41,9 @@ Claude Code and Codex can only use tools over HTTP. The first turn by either ope
 
 `desktop/smoke.ts` drives a real window: an empty archive, isolation, a conversation, an image, saving, closing, and a profile in use. On 2026-12-23 it passed on Windows 11 with a debug build, and on Ubuntu 24.04 with the installed .deb and the AppImage. The Windows release build was checked from outside, by reading its window. Claude and Codex turns were tried through the packaged engine on Windows.
 
-Not tested yet: the Windows installer itself, installing the .rpm, Wayland, a Claude or Codex turn on Linux, and the release workflows, which have not run on GitHub.
+The **Desktop app** workflow passed on GitHub the same day. It installed and ran the Windows installer, the .deb and the AppImage on clean machines.
+
+Not tested yet: installing the .rpm, Wayland, a Claude or Codex turn on Linux, and preparing and publishing a release.
 
 ## Later
 
