@@ -123,6 +123,9 @@ async function server() {
     });
   cpSync(at("theme"), join(files, "theme"), { recursive: true });
   cpSync(at("theme-pages.yml"), join(files, "theme-pages.yml"));
+  // Voices in Meta read these.
+  for (const f of ["README.md", "SECURITY.md", "docs/guide.md"])
+    cpSync(at(f), join(files, f));
   notices([
     ...new Set(
       Object.keys(result.metafile.inputs).flatMap(

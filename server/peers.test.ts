@@ -177,7 +177,7 @@ describe("peer review", () => {
     const answer = ctx.s.thread(q).posts[0]!.id;
     for (const a of [
       { action: "vote", answer, value: 1 },
-      { action: "accept", answer },
+      { action: "accept", answer, value: true },
     ])
       await send(`q/${q}/action`, a);
     acts.reviewer = grade({ honest: 1 });
@@ -251,6 +251,7 @@ describe("votes to close", () => {
     );
     expect([...new Set(reads)].sort()).toEqual([
       ...["read_profile", "read_question", "read_thread", "search_questions"],
+      "try_js",
     ]);
   });
   it("closes with enough votes, takes no answers, and reopens after an edit", async () => {
@@ -388,7 +389,7 @@ describe("when everything else goes wrong", () => {
     expect([...new Set(all)].sort()).toEqual([
       ...["edit_post", "grade", "post_answer", "post_comment", "read_profile"],
       ...["read_question", "read_thread", "review_answer", "search_questions"],
-      ...["suggest_edit", "vote_close", "vote_open", "vote_up"],
+      ...["suggest_edit", "try_js", "vote_close", "vote_open", "vote_up"],
     ]);
     await post(q, "Back");
     speak(pat);

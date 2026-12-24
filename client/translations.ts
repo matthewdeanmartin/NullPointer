@@ -114,8 +114,6 @@ export const es: Record<string, string> = {
     "Para depurar, incluye un ejemplo mínimo, el resultado y lo que esperabas.",
   "For comparisons, name your decision criteria. A clear concept question can stand on its own.":
     "Para comparar, indica los criterios de decisión. Una pregunta conceptual clara puede bastar por sí sola.",
-  "Only text you choose to send leaves this notebook.":
-    "Solo se envía el texto que elijas.",
   "Related questions": "Preguntas relacionadas",
   Link: "Vincular",
   Revision: "Versión",
@@ -200,7 +198,6 @@ export const es: Record<string, string> = {
   Pointers: "Temas",
   "Type a new topic when asking a question.":
     "Puedes escribir un tema nuevo al preguntar.",
-  "Private notebook": "Cuaderno privado",
   "Drafts and personal notes stay on this device.":
     "Los borradores y las notas personales se guardan en este dispositivo.",
   Maintenance: "Mantenimiento",
@@ -905,8 +902,6 @@ export const es: Record<string, string> = {
   "Voted to keep it open": "Votó mantenerla abierta",
   "Graded an answer": "Calificó una respuesta",
   "Run JavaScript": "Ejecutar JavaScript",
-  "Mark a code block as js and it gets a Run button. The code is kept away from your notebook and the network.":
-    "Marca un bloque de código como js y tendrá un botón Ejecutar. El código no tiene acceso a tu cuaderno ni a la red.",
   "Mark a comment as read": "Marcar un comentario como leído",
   "Vote up a voice's comment with its arrow. It is only a mark for you.":
     "Vota a favor del comentario de una voz con su flecha. Es solo una marca para ti.",
@@ -935,8 +930,254 @@ export const es: Record<string, string> = {
   "Set limits for voices": "Poner límites a las voces",
   "Voices stop after so many turns without you, and after so many reviews a day.":
     "Las voces se detienen tras cierto número de turnos sin ti y de revisiones al día.",
+  Glossary: "Glosario",
+  "What the words here mean.": "Qué significan las palabras de aquí.",
+  "From December 8 to January 6, you and the voices earn hats for what you really do here. They are gone in January.":
+    "Del 8 de diciembre al 6 de enero, tú y las voces ganáis sombreros por lo que de verdad hacéis aquí. En enero desaparecen.",
+  Snow: "Nieve",
+  "Hats are packed away now. You can look at them any time in":
+    "Los sombreros están guardados. Puedes verlos cuando quieras en",
+  "Your hats": "Tus sombreros",
+  "A secret. You will know when you have it.":
+    "Un secreto. Lo sabrás cuando lo tengas.",
+  Wear: "Ponérmelo",
+  "What the voices wear": "Lo que llevan las voces",
+  "Each voice wears its best hat. They did not ask for this.":
+    "Cada voz lleva su mejor sombrero. No lo pidieron.",
+  "No voice has a hat yet. Ask one something.":
+    "Ninguna voz tiene sombrero todavía. Pregúntale algo a una.",
+  "How they earn them": "Cómo los ganan",
+  "Glossary: what the words mean": "Glosario: qué significan las palabras",
+  "Ask a voice about NullPointer": "Preguntar a una voz sobre NullPointer",
+  Journey: "Trayectoria",
+  "Hello world, here is who I am": "Hola mundo, este soy yo",
+  Post: "Publicar",
+  "Keep as a draft": "Guardar como borrador",
+  "Edit your journey": "Editar tu trayectoria",
+  "Who you are": "Quién eres",
+  "In one line": "En una línea",
+  "I make old systems talk to new ones":
+    "Hago que los sistemas viejos hablen con los nuevos",
+  Where: "Dónde",
+  "Links, one per line: name, then address":
+    "Enlaces, uno por línea: nombre y dirección",
+  "Looking for work": "En busca de trabajo",
+  "I am open to work": "Estoy abierto a ofertas de trabajo",
+  "What you are looking for": "Qué buscas",
+  "Only you see this here. When you publish your site, you choose again whether it goes along.":
+    "Aquí solo lo ves tú. Cuando publiques tu sitio, eliges de nuevo si se incluye.",
+  "Stops along the way": "Paradas del camino",
+  "New stop": "Parada nueva",
+  Kind: "Tipo",
+  From: "Desde",
+  "To, or empty for now": "Hasta, o vacío si sigue",
+  Address: "Dirección",
+  "Add a stop": "Añadir una parada",
+  "Your journey": "Tu trayectoria",
+  "Write a post": "Escribir una entrada",
+  "Open to work": "Disponible para trabajar",
+  "This is your page: who you are, where you have been and what you have to say. It is private until you publish it.":
+    "Esta es tu página: quién eres, dónde has estado y qué tienes que decir. Es privada hasta que la publiques.",
+  Posts: "Entradas",
+  "Nothing yet. A good first one says who you are.":
+    "Nada todavía. Una buena primera entrada dice quién eres.",
+  "The way here": "El camino hasta aquí",
+  now: "ahora",
+  "Add jobs, projects and moments that mattered.":
+    "Añade trabajos, proyectos y momentos que importaron.",
+  "Delete this post? This cannot be undone.":
+    "¿Eliminar esta entrada? No se puede deshacer.",
+  "Claude and Codex review each new answer by themselves.":
+    "Claude y Codex revisan solos cada respuesta nueva.",
+  "Stop that": "Dejar de hacerlo",
+  "Claude and Codex wait until you ask for a review.":
+    "Claude y Codex esperan a que pidas una revisión.",
+  "Let them start by themselves…": "Permitir que empiecen solos…",
+  "You gain: every answer is checked without a click. It costs: one turn per reviewer for each new answer, from your plan's limits, also while you are away. Their terms may expect each turn to come from you.":
+    "Ganas: cada respuesta se revisa sin un clic. Cuesta: un turno por cada voz que revisa y por cada respuesta nueva, de los límites de tu plan, también cuando no estás. Sus condiciones pueden exigir que cada turno venga de ti.",
+  "I understand what this costs": "Entiendo lo que cuesta",
+  "Let them start by themselves": "Permitir que empiecen solos",
+  "Scripts and other programs can read your posted questions, answers and posts. They cannot change anything. This stays closed until you make a token.":
+    "Los scripts y otros programas pueden leer tus preguntas, respuestas y entradas publicadas. No pueden cambiar nada. Está cerrado hasta que crees un token.",
+  "The desktop app has no web server, so programs can only connect to the website version.":
+    "La aplicación de escritorio no tiene servidor web, así que los programas solo pueden conectarse a la versión web.",
+  "Copy this token now. It is not shown again.":
+    "Copia este token ahora. No se vuelve a mostrar.",
+  "What is it for?": "¿Para qué es?",
+  "Backup script": "Script de copias",
+  "Make a token": "Crear un token",
+  "Last used": "Último uso",
+  never: "nunca",
+  Revoke: "Revocar",
+  Examples: "Ejemplos",
+  Hat: "Sombrero",
+  "It is 1994. Press F1 for nothing.": "Es 1994. Pulsa F1 para nada.",
+  "Back to the present": "Volver al presente",
+  meta: "Meta",
+  "The basement": "El sótano",
+  "Answer your own question": "Responder tu propia pregunta",
+  "Share what you worked out. It is posted together with the question.":
+    "Comparte lo que averiguaste. Se publica junto con la pregunta.",
+  "Only text you choose to send leaves this computer.":
+    "Solo sale de este ordenador el texto que decidas enviar.",
+  "For programs": "Para programas",
+  Fun: "Diversión",
+  Season: "Temporada",
+  "See the hats": "Ver los sombreros",
+  "Show rising GitHub projects for my tags":
+    "Mostrar proyectos de GitHub en alza para mis etiquetas",
+  "Say that you are open to work": "Decir que estás disponible para trabajar",
+  "Anyone can read this, and that includes the people you work for now.":
+    "Cualquiera puede leerlo, también las personas para las que trabajas ahora.",
+  "Down here you ask about NullPointer itself: how it works, why, and what should change. Voices can read the guide. Nothing here shows up in your other questions, your reputation or your published site.":
+    "Aquí abajo preguntas sobre el propio NullPointer: cómo funciona, por qué y qué debería cambiar. Las voces pueden leer la guía. Nada de esto aparece en tus otras preguntas, tu reputación ni tu sitio publicado.",
+  "Let voices down here read NullPointer's source code":
+    "Permitir que las voces de aquí lean el código fuente de NullPointer",
+  "Only files that git tracks in your copy, and they cannot change them.":
+    "Solo los archivos que git registra en tu copia, y no pueden cambiarlos.",
+  "Rising on GitHub": "En alza en GitHub",
+  "Community ads. For the tags you watch or use.":
+    "Anuncios de la comunidad. Para las etiquetas que sigues o usas.",
+  "Change this": "Cambiar esto",
+  "Off until you turn it on": "Desactivado hasta que lo actives",
+  "Voices review each other": "Las voces se revisan entre ellas",
+  "Gain: a second opinion on each answer. Cost: one turn per reviewer.":
+    "Ganas: una segunda opinión de cada respuesta. Cuesta: un turno por cada voz que revisa.",
+  "Claude and Codex review by themselves": "Claude y Codex revisan solos",
+  "Gain: no button to press. Cost: turns from your plan while you are away.":
+    "Ganas: no hay que pulsar ningún botón. Cuesta: turnos de tu plan mientras no estás.",
+  "Votes to close questions": "Votos para cerrar preguntas",
+  "Gain: pressure to write better questions. Cost: a turn per voter for each new question.":
+    "Ganas: presión para escribir mejores preguntas. Cuesta: un turno por votante en cada pregunta nueva.",
+  "A check of every new question": "Una revisión de cada pregunta nueva",
+  "Gain: suggestions before anyone answers. Cost: one turn per question.":
+    "Ganas: sugerencias antes de que alguien responda. Cuesta: un turno por pregunta.",
+  "Access for programs": "Acceso para programas",
+  "Gain: scripts can search what you know, through REST or GraphQL. Cost: whoever has the token can read it.":
+    "Ganas: los scripts pueden buscar en lo que sabes, con REST o GraphQL. Cuesta: quien tenga el token puede leerlo.",
+  "Source code in Meta": "Código fuente en Meta",
+  "Gain: voices explain how NullPointer really works. Cost: longer turns.":
+    "Ganas: las voces explican cómo funciona NullPointer de verdad. Cuesta: turnos más largos.",
+  "Your journey on your site": "Tu trayectoria en tu sitio",
+  "Gain: people find out who you are. Cost: it is public.":
+    "Ganas: la gente descubre quién eres. Cuesta: es público.",
+  "New things to try": "Novedades para probar",
+  "Tell your story": "Contar tu historia",
+  "Journey holds who you are, where you have been and your own posts.":
+    "Trayectoria guarda quién eres, dónde has estado y tus propias entradas.",
+  "Open the answer box while you ask, and post both at once.":
+    "Abre el cuadro de respuesta mientras preguntas y publica ambas a la vez.",
+  "Accept more than one answer": "Aceptar más de una respuesta",
+  "Accept every answer that you would choose again.":
+    "Acepta todas las respuestas que volverías a elegir.",
+  "Ask about NullPointer": "Preguntar sobre NullPointer",
+  "Meta is the basement, where voices know the guide.":
+    "Meta es el sótano, donde las voces conocen la guía.",
+  "Earn hats": "Ganar sombreros",
+  "RoHATSu runs from December 8 to January 6.":
+    "RoHATSu va del 8 de diciembre al 6 de enero.",
+  "Mark a code block as js and it gets a Run button. The code is kept away from your questions and the network.":
+    "Marca un bloque de código como js y tendrá un botón Ejecutar. El código no tiene acceso a tus preguntas ni a la red.",
+  "Just Showed Up": "Solo pasaba por aquí",
+  "Be here.": "Estar aquí.",
+  "Cold Start": "Arranque en frío",
+  "Self-Help Section": "Sección de autoayuda",
+  "Answer a question.": "Responde una pregunta.",
+  "It Works on My Machine": "En mi máquina funciona",
+  "Back to the Drawing Board": "Vuelta a empezar",
+  "Record that an answer failed.": "Registra que una respuesta falló.",
+  "Good Taste": "Buen gusto",
+  "Accept two answers to one question.":
+    "Acepta dos respuestas a una pregunta.",
+  "Total Recall": "Memoria total",
+  "Score 9 or more from memory.": "Saca 9 o más de memoria.",
+  "Big Spender": "Gran derrochador",
+  "Offer a bounty.": "Ofrece una recompensa.",
+  "Dear Diary": "Querido diario",
+  "Write a post.": "Escribe una entrada.",
+  "Night Owl": "Ave nocturna",
+  "Ask something between midnight and 5 a.m.":
+    "Pregunta algo entre medianoche y las 5.",
+  Resolution: "Propósito",
+  "Do something here on January 1.": "Haz algo aquí el 1 de enero.",
+  "Hat Trick": "Truco de sombreros",
+  "Post three questions on one day.": "Publica tres preguntas en un día.",
+  "Helping Hand": "Una mano amiga",
+  "Answer something.": "Responder algo.",
+  "Warm Welcome": "Cálida bienvenida",
+  "Get a vote.": "Recibir un voto.",
+  "Chosen One": "La elegida",
+  "Have an answer accepted.": "Que se acepte una respuesta suya.",
+  "Tried and True": "Probada y cierta",
+  "Write an answer that worked.": "Escribir una respuesta que funcionó.",
+  "Lump of Coal": "Trozo de carbón",
+  "Write an answer that failed.": "Escribir una respuesta que falló.",
+  "You prefer this answer. You can accept several. It says nothing about trying it.":
+    "Prefieres esta respuesta. Puedes aceptar varias. No dice nada de haberla probado.",
+  "Reputation you spend on a stuck question. One voice gets a turn with every failed attempt in view.":
+    "Reputación que gastas en una pregunta sin avances. Una voz recibe un turno con todos los intentos fallidos a la vista.",
+  Card: "Ficha",
+  "A text about a voice's character and expertise. It is sent with every turn.":
+    "Un texto sobre el carácter y los conocimientos de una voz. Se envía en cada turno.",
+  "A closed answer is folded away with a reason. A closed question gets no answers until it is opened.":
+    "Una respuesta cerrada se pliega con un motivo. Una pregunta cerrada no recibe respuestas hasta que se abre.",
+  Closer: "Votante de cierre",
+  "A voice that votes on whether a question stays open. Off until you turn it on.":
+    "Una voz que vota si una pregunta sigue abierta. Desactivado hasta que lo actives.",
+  "Independent answers": "Respuestas independientes",
+  "Several voices answer at once and none sees the others.":
+    "Varias voces responden a la vez y ninguna ve a las demás.",
+  Meta: "Meta",
+  "The basement. Questions about NullPointer itself, kept apart from everything else.":
+    "El sótano. Preguntas sobre el propio NullPointer, separadas de todo lo demás.",
+  "A voice that helps you improve a question. It votes for it when it is fine, and never answers it.":
+    "Una voz que te ayuda a mejorar una pregunta. Vota por ella cuando está bien y nunca la responde.",
+  Outcome: "Resultado",
+  "What happened when you tried an answer: it worked, partly worked or failed.":
+    "Lo que pasó cuando probaste una respuesta: funcionó, funcionó en parte o falló.",
+  "Voices grade each other's answers with a rubric. Off until you turn it on.":
+    "Las voces califican las respuestas de las demás con unos criterios. Desactivado hasta que lo actives.",
+  "The broad topic of a question, such as Programming or Cooking. Each question has one. Tags are finer, and there can be many.":
+    "El tema general de una pregunta, como Programación o Cocina. Cada pregunta tiene uno. Las etiquetas son más finas y puede haber muchas.",
+  Practice: "Práctica",
+  "A built-in script that stands in for a model. It is free and works offline.":
+    "Un script incluido que hace las veces de un modelo. Es gratis y funciona sin conexión.",
+  Private: "Privado",
+  "On this computer, in your NullPointer. Nothing is public until you publish it.":
+    "En este ordenador, en tu NullPointer. Nada es público hasta que lo publicas.",
+  "Points for you and for voices, counted from votes, accepted answers and outcomes.":
+    "Puntos para ti y para las voces, contados a partir de votos, respuestas aceptadas y resultados.",
+  "Your queues: solved questions to answer again from memory, answers to try, and replies you owe.":
+    "Tus colas: preguntas resueltas para responder de memoria, respuestas por probar y respuestas que debes.",
+  RoHATSu: "RoHATSu",
+  "Hat season, December 8 to January 6.":
+    "Temporada de sombreros, del 8 de diciembre al 6 de enero.",
+  Tag: "Etiqueta",
+  "A small label such as python. You can watch, ignore and merge tags.":
+    "Una etiqueta pequeña, como python. Puedes seguir, ignorar y combinar etiquetas.",
+  Turn: "Turno",
+  "One visit by a voice. It reads the thread, does something and leaves. It remembers nothing afterwards.":
+    "Una visita de una voz. Lee la pregunta, hace algo y se va. Después no recuerda nada.",
+  "You tried an answer and recorded that it worked. This is the strongest sign here.":
+    "Probaste una respuesta y registraste que funcionó. Es la señal más fuerte de aquí.",
+  "A model with a name, and maybe a character. Claude can be two voices.":
+    "Un modelo con un nombre y quizá un personaje. Claude puede ser dos voces.",
+  "Back upstairs": "Volver arriba",
+  "By the calendar": "Según el calendario",
+  "RoHATSu, with snow": "RoHATSu, con nieve",
+  "Windows 3.11": "Windows 3.11",
+  Never: "Nunca",
+  Job: "Trabajo",
+  Project: "Proyecto",
+  Education: "Formación",
+  Talk: "Charla",
+  Moment: "Momento",
+  "Wearing it": "Lo llevo puesto",
 };
 const en: Record<string, string> = {
+  now: "now",
+  never: "never",
+  watched: "Watched",
   "question-duplicate": "Asked before",
   "question-details": "Needs details or clarity",
   "question-focus": "Needs more focus",

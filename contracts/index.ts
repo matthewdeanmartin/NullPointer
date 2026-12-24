@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { extras, journey, type Journey } from "./journey.ts";
 import { person, type Person } from "./person.ts";
 import {
   closingSettings,
@@ -82,6 +83,8 @@ export const promptNames = [
  * A grader scores what the author remembers of a solved one. A reviewer grades
  * other voices' answers, and a closer votes on whether a question stays open.
  */
+export const sites = ["main", "meta"] as const;
+export type Site = (typeof sites)[number];
 export type Role = "member" | "moderator" | "grader" | "reviewer" | "closer";
 /** Why an answer was closed, in the order the page offers them. */
 export const closeReasons = [
@@ -96,7 +99,7 @@ export const closeReasons = [
 export type CloseReason = (typeof closeReasons)[number];
 export type PromptName = (typeof promptNames)[number];
 /** Must match between page and server. Raise it with each change to the API. */
-export const apiVersion = 12;
+export const apiVersion = 13;
 export const efforts = ["", "low", "medium", "high"] as const;
 const path = z.string().trim().max(1000);
 const names = z.array(tagName).max(500);
@@ -110,6 +113,12 @@ export const settings = z.strictObject({
   peer: peerSettings.optional(),
   closing: closingSettings.optional(),
   limits: limitSettings.optional(),
+  metaSource: z.boolean().optional(),
+  journey: journey.optional(),
+  /** The hat the author wears during RoHATSu. */
+  hat: z.string().max(60).optional(),
+  /** Show rising GitHub repositories for the author's tags. */
+  rising: z.boolean().optional(),
   /** Tags to point out in the list, and tags to leave out of it. */
   following: z.strictObject({ watched: names, ignored: names }).optional(),
   paths: z.strictObject({ claude: path, codex: path }).partial().optional(),
@@ -133,6 +142,11 @@ export interface Settings {
   peer: PeerSettings;
   closing: ClosingSettings;
   limits: LimitSettings;
+  /** Voices in Meta may read NullPointer's source. Missing without a clone. */
+  metaSource?: boolean;
+  journey: Journey;
+  hat: string;
+  rising: boolean;
   following: Following;
 }
 export const defaultModel = "openai/gpt-6-luna";
@@ -199,6 +213,7 @@ export const publicCopy = z.strictObject({
 export type Copy = z.infer<typeof publicCopy>;
 export const publication = z.strictObject({
   copies: z.record(id, publicCopy),
+  extras: extras.optional(),
   source: z.string(),
   withdraw: z.boolean(),
   base: z
@@ -216,7 +231,7 @@ export const withoutImages = (text: string) =>
     (_, alt) =>
       "[Image not included" + (alt.trim() ? ": " + alt.trim() : "") + "]",
   );
-/** Links between questions only lead somewhere inside this notebook. */
+/** Links between questions only lead somewhere inside this NullPointer. */
 export const forPublic = (text: string) =>
   withoutImages(text).replace(/\[([^\]]*)\]\(\/q\/[^)]*\)/g, "$1");
 /** A past question that may already answer the one being written. */
@@ -225,7 +240,8 @@ export interface Similar {
   title: string;
   pointer: string;
   count: number;
-  accepted: string | null;
+  /** How many answers are accepted. */
+  accepted: number;
   verified: number;
   hit?: string;
 }
@@ -240,9 +256,11 @@ export interface Summary extends Draft {
   version: number;
   updated: string;
   bookmark: number;
-  accepted: string | null;
+  accepted: number;
   status: string;
   verified: number;
+  /** Meta holds questions about NullPointer itself. */
+  site: Site;
   published: number;
   count: number;
   /** The author's own vote. */
@@ -279,6 +297,8 @@ export interface Post {
   /** On a comment, 1 means the author has read it. */
   vote: number;
   deleted: string | null;
+  /** The author can accept more than one answer. */
+  accepted: number;
   closed: CloseReason | null;
   closed_note: string;
 }

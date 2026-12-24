@@ -127,6 +127,31 @@ describe("peer settings", () => {
       expect(box.settings()!.peer.mode).toBe("auto");
     });
   });
+  it("takes two steps before a subscription works by itself", async () => {
+    const claude = { ...simulator, id: "claude", provider: "claude" as const };
+    const peer = { ...noPeers, mode: "auto", voices: ["claude"] };
+    let settings = { peer, closing: noClosing, limits: usualLimits };
+    const sent = serve({
+      settings: (body: any) => (settings = { ...settings, ...body }),
+    });
+    const { settled, press, page } = show(Peers, { voices: [claude] });
+    await settled("wait until you ask");
+    press("Let them start by themselves…");
+    const go = () =>
+      [...page.querySelectorAll("button")].find(
+        (b) => b.textContent.trim() === "Let them start by themselves",
+      )!;
+    expect(go().disabled).toBe(true);
+    const read = page.querySelector<HTMLInputElement>(".warning input")!;
+    read.click();
+    await vi.waitFor(() => {
+      expect(go().disabled).toBe(false);
+    });
+    expect(sent).toEqual([]);
+    press("Let them start by themselves");
+    await settled("review each new answer by themselves");
+    expect(sent.at(-1)![1].peer.apps).toBe(true);
+  });
   it("stops at five and forgets voices that are gone", () => {
     serve({
       settings: { peer: noPeers, closing: noClosing, limits: usualLimits },
@@ -142,13 +167,13 @@ const post = (p: Partial<Post>): Post => ({
   ...{ id: "a", parent: null, type: "answer", author: "Pat", version: 1 },
   ...{ body: "Text", created: "2026-01-01 00:00:00", run: "r", bot: "pat" },
   ...{ history: [], vote: 0, deleted: null, closed: null, closed_note: "" },
+  accepted: 0,
   ...p,
 });
 const thread = (t: Partial<Thread>) =>
   ({
     ...{ id: "q", title: "Q", body: "", tags: [], version: 1, posts: [] },
     ...{ outcomes: [], runs: [], recalls: [], peers: [], bounties: [] },
-    accepted: null,
     ...t,
   }) as unknown as Thread;
 describe("review", () => {
@@ -274,9 +299,8 @@ describe("the list and the thread", () => {
           post({ id: "failed", vote: 1 }),
           post({ id: "closed", vote: 1, closed: "wrong" }),
           ...[post({ id: "plain" }), post({ id: "liked", vote: 1 })],
-          ...[post({ id: "accepted" }), post({ id: "worked" })],
+          ...[post({ id: "accepted", accepted: 1 }), post({ id: "worked" })],
         ],
-        accepted: "accepted",
         outcomes: [result("failed", "failed"), result("worked", "worked")],
       }),
     );

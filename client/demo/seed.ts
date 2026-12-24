@@ -1,4 +1,5 @@
 import type { Draft } from "../../contracts/index.ts";
+import type { Article, Journey } from "../../contracts/journey.ts";
 
 /** Sample threads, written for the demo. "me" is the author. */
 export interface Seed {
@@ -34,6 +35,41 @@ const q = (
   body: string,
 ): Draft => ({ pointer, kind, title, tags, body });
 
+/** A made-up person, so the page is not empty. */
+export const sampleJourney = (): { journey: Journey; articles: Article[] } => ({
+  journey: {
+    ...{ name: "Sam Sample", place: "Lisbon" },
+    headline: "I make old systems talk to new ones",
+    about:
+      "I started with spreadsheets and never quite stopped. This is a sample, and nobody here is real.",
+    links: [{ label: "Example", url: "https://example.com/" }],
+    seeking: { on: false, text: "" },
+    stops: [
+      {
+        ...{ id: "s1", kind: "job", title: "Integration developer" },
+        ...{ place: "A shipping company", from: "2022-04", to: "", url: "" },
+        text: "Nightly imports, mostly. The one from the sample thread went from 3 h 40 min to 26 min.",
+      },
+      {
+        ...{ id: "s2", kind: "moment", title: "First pull request merged" },
+        ...{ place: "", from: "2019-06", to: "", url: "", text: "One typo." },
+      },
+      {
+        ...{ id: "s3", kind: "job", title: "Help desk", place: "A school" },
+        ...{ from: "2016", to: "2022-03", url: "" },
+        text: "Learned to ask what someone expected before asking what happened.",
+      },
+    ],
+  },
+  articles: [
+    {
+      ...{ id: "hello-world", slug: "hello-world", posted: 1 },
+      title: "Hello world, here is who I am",
+      body: "I kept solving the same problems twice. Now I write the question down first.\n\nThis post is a sample, like the rest of the demo.",
+      ...{ created: "2026-12-01 09:00:00", updated: "2026-12-01 09:00:00" },
+    },
+  ],
+});
 export const seeds: Seed[] = [
   {
     id: "slow-dedupe",

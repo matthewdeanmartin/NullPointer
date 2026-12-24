@@ -1,12 +1,13 @@
+<np-snow />
 <a href="#main" class="skip" (click)="skip($event)">{{t('Skip to content')}}</a>
 <header>
   <nav>
-    <a class="brand" routerLink="/"
+    <a class="brand" [routerLink]="home"
       ><svg viewBox="0 0 34 26" aria-hidden="true">
         <path
           d="M2 3h9v9H2z M6.500 7.500H25v7 M18 15h14 M21 19h8 M24 23h2"
         /></svg
-      >NullPointer</a
+      >NullPointer@if(area==="meta"){<span class="floor">Meta</span>}</a
     >
     <form class="searchbar" (ngSubmit)="searchAll()">
       <input
@@ -77,7 +78,7 @@
   </nav>
 </header>
 <nav class="primary-nav" [attr.aria-label]="t('Sections')">
-  @for(n of nav;track n[0]){<a
+  @for(n of sections;track n[0]){<a
     [routerLink]="['/'+n[0]]"
     [attr.aria-current]="page===n[0]?'page':null"
     >{{t(n[1])}}</a
@@ -85,7 +86,12 @@
 </nav>
 <div class="shell">
   <main id="main" tabindex="-1">
-    @if(demo){
+    @if(now()==="retro"){
+    <div class="taskbar row">
+      <span class="grow">{{t('It is 1994. Press F1 for nothing.')}}</span>
+      <button (click)="setLook('off')">{{t('Back to the present')}}</button>
+    </div>
+    } @if(demo){
     <div class="demoBar row">
       <span class="grow"
         >{{t('This is a demo. Socrates is a script that only asks questions, and
@@ -109,7 +115,8 @@
     <p class="success" role="status" tabindex="-1" id="notice">{{notice()}}</p>
     } @if(current();as q){
     <div class="row crumbs">
-      <a routerLink="/">← {{t('Questions')}}</a
+      <a [routerLink]="home"
+        >← {{t(area==='meta'?'The basement':'Questions')}}</a
       ><span>/</span>{{q.pointer||t('draft')}}
       <div class="grow"></div>
       <span role="status"
@@ -205,6 +212,7 @@
         <np-similar
           [text]="form.controls.title.value"
           [except]="q.id"
+          [area]="area"
           [lang]="lang"
           [linked]="linked()"
           (link)="action({action:'link',target:$event})"
@@ -232,7 +240,25 @@
             {{t('Redact title and body')}}
           </button>
         </div>
-        }
+        } @if(!q.revisions.length){
+        <button
+          type="button"
+          class="link reveal"
+          [attr.aria-expanded]="selfAnswer"
+          (click)="selfAnswer=!selfAnswer"
+        >
+          {{selfAnswer?'▾':'▸'}} {{t('Answer your own question')}}
+        </button>
+        @if(selfAnswer){
+        <np-editor
+          [label]="t('Your answer')+' · Markdown'"
+          [rows]="8"
+          [lang]="lang"
+          [(ngModel)]="text['self']"
+          [ngModelOptions]="{standalone:true}"
+          [placeholder]="t('Share what you worked out. It is posted together with the question.')"
+        />
+        }}
         <div class="row">
           <button type="button" class="primary" (click)="ask()">
             {{t('Post and ask')}} {{active.name}}
@@ -257,7 +283,7 @@
             {{t('For comparisons, name your decision criteria. A clear concept
             question can stand on its own.')}}
           </p>
-          <p>{{t('Only text you choose to send leaves this notebook.')}}</p>
+          <p>{{t('Only text you choose to send leaves this computer.')}}</p>
         </section>
       </aside>
     </div>
@@ -368,13 +394,13 @@
             >}
           </div>
           @for(p of answers;track p.id){
-          <article
-            class="card"
-            [id]="p.id"
-            [class.accepted]="q.accepted===p.id"
-          >
+          <article class="card" [id]="p.id" [class.accepted]="!!p.accepted">
             <div class="row">
-              <strong>{{p.run?p.author:t('You')}}</strong
+              @if(hatOf(p.bot);as hat){<np-hat
+                [shape]="hat.shape"
+                [name]="hat.name"
+                [lang]="lang"
+              />}<strong>{{p.run?p.author:t('You')}}</strong
               ><small [title]="t('reputation')"
                 >{{reputationOf(p.bot)}}<span class="sr">
                   {{t('reputation')}}</span
@@ -384,9 +410,8 @@
               >
               <a [routerLink]="['/q',q.id]" [fragment]="p.id">#{{number(p)}}</a>
               @if(p.history.length){<small>{{t('edited')}}</small>}
-              @if(q.accepted===p.id){<span class="pill"
-                >✓ {{t('Accepted')}}</span
-              >} @if(prizeFor(p.id);as n){<span class="pill bounty"
+              @if(p.accepted){<span class="pill">✓ {{t('Accepted')}}</span>}
+              @if(prizeFor(p.id);as n){<span class="pill bounty"
                 >{{t('Bounty')}} +{{n}}</span
               >}
             </div>
@@ -425,9 +450,9 @@
               >
                 {{t('Edit')}}</button
               >}<button
-                (click)="action({action:'accept',answer:q.accepted===p.id?null:p.id})"
+                (click)="action({action:'accept',answer:p.id,value:!p.accepted})"
               >
-                {{t(q.accepted===p.id?'Unaccept':'Accept')}}
+                {{t(p.accepted?'Unaccept':'Accept')}}
               </button>
               <button (click)="outcomeFor=p.id;note='';modal('Record outcome')">
                 {{t('Record outcome')}}
@@ -492,6 +517,7 @@
             @for(p of helpers;track p.id){
             <div class="row helper">
               <div class="grow">
+                @if(hatOf(p.id);as hat){<np-hat [shape]="hat.shape" />}
                 <b>{{p.name}}</b><br /><small
                   >{{working(p.id)?t('Reading the thread…'):p.model||t('Not
                   configured')}}</small
@@ -523,7 +549,7 @@
               {{t('Ask several')}}</button
             >}
             <a routerLink="/users">{{t('Add or change voices')}}</a>
-            @if(!q.verified&&!q.closed&&!openBounty&&ready.length){
+            @if(area==='main'&&!q.verified&&!q.closed&&!openBounty&&ready.length){
             <h3>{{t('Stuck?')}}</h3>
             @if(affordable.length){<button (click)="startBounty()">
               {{t('Offer a bounty')}}</button
@@ -771,6 +797,13 @@
       [lang]="lang"
       [voices]="profiles"
       [active]="active.id"
+    />} @case('journey'){<np-journey [lang]="lang" />}
+    @case('glossary'){<np-glossary [lang]="lang" />} @case('hats'){<np-hats
+      [lang]="lang"
+      [rack]="rack"
+      [worn]="worn"
+      [voices]="profiles"
+      (wear)="wear($event)"
     />} @case('help'){<np-help [lang]="lang" />} @case('users'){
     <div class="row">
       <h1>{{t('Voices')}}</h1>
@@ -785,7 +818,13 @@
     </p>
     <div class="tiles">
       <article class="tile">
-        <h2><a routerLink="/profile">{{t('You')}}</a></h2>
+        <h2>
+          @if(hatOf(null);as hat){<np-hat
+            [shape]="hat.shape"
+            [name]="hat.name"
+            [lang]="lang"
+          />} <a routerLink="/profile">{{t('You')}}</a>
+        </h2>
         <p>
           {{reputationOf(null)}} {{t('reputation')}} · {{earned}}
           {{t('badges')}}
@@ -793,7 +832,13 @@
       </article>
       @for(p of profiles;track p.id){
       <article class="tile">
-        <h2>{{p.name}}</h2>
+        <h2>
+          @if(hatOf(p.id);as hat){<np-hat
+            [shape]="hat.shape"
+            [name]="hat.name"
+            [lang]="lang"
+          />} {{p.name}}
+        </h2>
         <small
           >{{providerName(p.provider)}} · {{p.model||t('Not configured')}}
           {{appState(p)?' · '+t(appState(p)):''}}</small
@@ -844,6 +889,30 @@
         <h2 id="moderation">{{t('Moderation')}}</h2>
         <np-moderation [lang]="lang" [voices]="profiles" />
         <np-peers [lang]="lang" [voices]="profiles" />
+        <h2 id="programs">{{t('For programs')}}</h2>
+        <np-programs [lang]="lang" />
+        <h2 id="fun">{{t('Fun')}}</h2>
+        <label
+          >{{t('Season')}}<select
+            [ngModel]="look()"
+            (ngModelChange)="setLook($event)"
+          >
+            @for(l of looks;track l){
+            <option [value]="l">{{t(lookNames[l])}}</option>
+            }
+          </select></label
+        >
+        <p>
+          <a routerLink="/hats">{{t('See the hats')}}</a>
+        </p>
+        <label
+          ><input
+            type="checkbox"
+            [checked]="risingOn"
+            (change)="flip({rising:!risingOn})"
+          />
+          {{t('Show rising GitHub projects for my tags')}}</label
+        >
         <h2 id="prompts">{{t('Prompts and rubrics')}}</h2>
         <p>
           {{t('Voices are told this before each turn, along with their character
@@ -918,7 +987,51 @@
       <p class="warning">
         {{t('Git history, caches and external copies may persist.')}}
       </p>
-      } @else if(copies[slug];as c){
+      } @else {
+      <fieldset class="card stack">
+        <legend>{{t('About you')}}</legend>
+        <label
+          ><input
+            type="checkbox"
+            [(ngModel)]="include.about"
+            (ngModelChange)="site=undefined"
+          />
+          {{t('Who you are')}}</label
+        >
+        <label
+          ><input
+            type="checkbox"
+            [(ngModel)]="include.stops"
+            (ngModelChange)="site=undefined"
+          />
+          {{t('Stops along the way')}} ({{offered.stops?.length??0}})</label
+        >
+        <label
+          ><input
+            type="checkbox"
+            [(ngModel)]="include.seeking"
+            (ngModelChange)="site=undefined"
+          />
+          {{t('Say that you are open to work')}}</label
+        >
+        @if(include.seeking){
+        <p class="warning">
+          {{t('Anyone can read this, and that includes the people you work for
+          now.')}}
+        </p>
+        } @for(p of posts_;track p[0]){
+        <label
+          ><input
+            type="checkbox"
+            [checked]="include.articles.includes(p[0])"
+            (change)="toggle(include.articles,p[0])"
+          />
+          {{t('Post')}}: {{p[1].title}}</label
+        >
+        }
+        <small><a routerLink="/journey">{{t('Edit your journey')}}</a></small>
+      </fieldset>
+      } @if(!withdraw&&copies[slug];as c){
       <label
         >{{t('Review public text')}}<select [(ngModel)]="slug">
           @for(s of slugs;track s){
@@ -955,7 +1068,7 @@
       <div>
         <button
           class="primary"
-          [disabled]="!base||(!withdraw&&!slugs.length)"
+          [disabled]="!base||(!withdraw&&!slugs.length&&!extras)"
           (click)="publish()"
         >
           {{t('Build Hugo preview')}}
@@ -1031,14 +1144,39 @@
     <div class="grid">
       <div>
         <div class="row titlebar">
-          <h1>{{t(page==='saved'?'Saved':'Questions')}}</h1>
+          <h1>
+            {{t(page==='saved'?'Saved':page==='meta'?'The
+            basement':'Questions')}}
+          </h1>
           <span class="total">{{filtered.length}}</span>
           <div class="grow"></div>
           <button class="primary" (click)="create()">
             {{t('Ask a question')}}
           </button>
         </div>
-        @if(search.tag){
+        @if(page==='meta'){
+        <p>
+          {{t('Down here you ask about NullPointer itself: how it works, why,
+          and what should change. Voices can read the guide. Nothing here shows
+          up in your other questions, your reputation or your published
+          site.')}}
+        </p>
+        @if(metaSource!==undefined){
+        <p>
+          <label
+            ><input
+              type="checkbox"
+              [checked]="metaSource"
+              (change)="flip({metaSource:!metaSource})"
+            />
+            {{t('Let voices down here read NullPointer\'s source code')}}</label
+          >
+          <small
+            >{{t('Only files that git tracks in your copy, and they cannot
+            change them.')}}</small
+          >
+        </p>
+        }} @if(search.tag){
         <div class="badgeInfo">
           <div class="row">
             <button
@@ -1223,12 +1361,33 @@
             (click)="filterBy(tag.tag)"
           >
             {{tag.tag}}</button
-          >}
+          >} @if(area==='main'){
           <p><a routerLink="/tags">{{t('All tags')}} →</a></p>
+          }
         </section>
+        @if(area==='main'&&risen.length){
+        <section class="rising">
+          <h2>{{t('Rising on GitHub')}}</h2>
+          @for(r of risen;track r.url){
+          <p>
+            <a [href]="r.url" target="_blank" rel="noopener noreferrer"
+              >{{r.name}}</a
+            >
+            <small>★ {{r.stars.toLocaleString(lang)}} · {{r.tag}}</small
+            ><br />{{r.about}}
+          </p>
+          }
+          <small
+            >{{t('Community ads. For the tags you watch or use.')}}
+            <a routerLink="/settings" fragment="fun"
+              >{{t('Change this')}}</a
+            ></small
+          >
+        </section>
+        }
         <section>
           <h2>{{t('Inbox')}}</h2>
-          @for(i of inbox.slice(0,3);track i.id){
+          @for(i of nearby;track i.id){
           <p>
             <a [routerLink]="['/q',i.q]" [fragment]="i.id">{{i.title}}</a
             ><br /><small>{{i.author}}</small>
@@ -1538,6 +1697,7 @@
         <np-similar
           [text]="repeatTerm"
           [except]="q.id"
+          [area]="area"
           [lang]="lang"
           [picking]="true"
           (same)="action({action:'duplicate',target:$event})"

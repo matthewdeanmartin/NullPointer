@@ -28,6 +28,14 @@ import {
   type PeerSettings,
   type QuestionReason,
 } from "../contracts/review.ts";
+import {
+  article as articleSchema,
+  journey as journeySchema,
+  unknown,
+  type Article,
+  type Journey,
+} from "../contracts/journey.ts";
+import type { z } from "zod";
 import type { Happening } from "../contracts/timeline.ts";
 import { keywords, parseQuery, type State } from "../contracts/query.ts";
 import {
@@ -38,6 +46,7 @@ import {
   type Draft,
   type Following,
   type Similar,
+  type Site,
 } from "../contracts/index.ts";
 
 export function check(value: unknown, statusCode = 409): asserts value {
@@ -83,9 +92,9 @@ export function store(dir: string) {
     return file;
   }
   const schema = row("pragma user_version").user_version;
-  check(schema <= 11);
+  check(schema <= 12);
   // One copy from before the upgrade, however many steps it takes.
-  if (schema && schema < 11) backup();
+  if (schema && schema < 12) backup();
   if (!schema) {
     if (row("select count(*) n from sqlite_master").n) backup();
     tx(() =>
@@ -149,6 +158,11 @@ export function store(dir: string) {
       db.exec(readFileSync(new URL("./011.sql", import.meta.url), "utf8")),
     );
   }
+  if (schema < 12) {
+    tx(() =>
+      db.exec(readFileSync(new URL("./012.sql", import.meta.url), "utf8")),
+    );
+  }
   const orm = drizzle(async (sql, params) => {
     const statement = db.prepare(sql);
     statement.setReturnArrays(true);
@@ -198,7 +212,11 @@ export function store(dir: string) {
     deleted: (r) => r.deleted,
   };
   /** Best match first when there is text, otherwise most recently changed. */
-  function list(term: string, literal: boolean): Summary[] {
+  function list(
+    term: string,
+    literal: boolean,
+    site: Site = "main",
+  ): Summary[] {
     const query = parseQuery(literal ? "" : term);
     if (literal && term) query.phrases.push(term);
     const trash = query.is.includes("deleted");
@@ -212,8 +230,8 @@ export function store(dir: string) {
       "<=": (a, b) => a <= b,
     };
     const rows = all(
-      "SELECT *,EXISTS(SELECT 1 FROM revisions WHERE q=summaries.id AND version=summaries.version) submitted FROM summaries WHERE (deleted IS NULL)=? ORDER BY updated DESC,id",
-      Number(!trash),
+      "SELECT *,EXISTS(SELECT 1 FROM revisions WHERE q=summaries.id AND version=summaries.version) submitted FROM summaries WHERE (deleted IS NULL)=? AND site=? ORDER BY updated DESC,id",
+      ...[Number(!trash), site],
     )
       .map(summary)
       .filter(
@@ -306,11 +324,10 @@ export function store(dir: string) {
     index(q);
     return get(q);
   }
-  function create(q: string, d: Draft = blank) {
+  function create(q: string, d: Draft = blank, site: Site = "main") {
     run(
-      "INSERT OR IGNORE INTO questions(id,draft) VALUES(?,?)",
-      q,
-      JSON.stringify(blank),
+      "INSERT OR IGNORE INTO questions(id,draft,site) VALUES(?,?,?)",
+      ...[q, JSON.stringify(blank), site],
     );
     if (!get(q).version) save(q, 0, d);
     return get(q);
@@ -378,6 +395,46 @@ export function store(dir: string) {
     voice: setting("moderation.voice"),
     auto: setting("moderation.auto") === "1",
   });
+  const put = (key: string, value: string) =>
+    value
+      ? run(
+          "INSERT INTO settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+          ...[key, value],
+        )
+      : run("DELETE FROM settings WHERE key=?", key);
+  function journey(): Journey {
+    const saved = setting("journey");
+    return (
+      (saved && journeySchema.safeParse(JSON.parse(saved)).data) || unknown
+    );
+  }
+  const articles = () =>
+    all("SELECT * FROM articles ORDER BY created DESC,rowid DESC") as Article[];
+  /** The address is made from the first title and never changes after that. */
+  function writeArticle(
+    key: string,
+    { title, body, posted }: z.infer<typeof articleSchema>,
+  ) {
+    const base =
+      title
+        .toLowerCase()
+        .normalize("NFKD")
+        .replace(/\p{M}/gu, "")
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+        .slice(0, 60) || "post";
+    let slug = base;
+    for (
+      let i = 2;
+      one("SELECT 1 FROM articles WHERE slug=? AND id<>?", slug, key);
+      i++
+    )
+      slug = base + "-" + i;
+    run(
+      "INSERT INTO articles(id,slug,title,body,posted) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,body=excluded.body,posted=excluded.posted,updated=CURRENT_TIMESTAMP",
+      ...[key, slug, title, body, Number(posted)],
+    );
+  }
   /** Follows merged tags, and a watched tag is never also ignored. */
   function following(): Following {
     const saved = setting("following");
@@ -454,6 +511,8 @@ export function store(dir: string) {
     );
   }
   /** The author did something here, so voices may go on. */
+  /** Voices in Meta may read NullPointer's own source. */
+  const source = () => setting("meta.source") === "1";
   const present = (q: string) =>
     run("UPDATE questions SET bot_turns=0,bot_posts=0 WHERE id=?", q);
   /** Voices have done all they may on this question without the author. */
@@ -638,6 +697,7 @@ export function store(dir: string) {
       return;
     }
     const main = live(get(target).duplicate ?? target).id;
+    check(get(main).site === get(q).site);
     check(main !== q);
     run(
       "UPDATE questions SET duplicate=? WHERE id=? OR duplicate=?",
@@ -687,7 +747,7 @@ export function store(dir: string) {
     );
     const answers = group(
       all(
-        "SELECT p.q,p.id,p.bot,p.author,p.vote,p.id=q.accepted accepted,p.closed,p.created,coalesce((SELECT sum(amount) FROM bounties WHERE answer=p.id),0) bounty FROM posts p JOIN questions q ON q.id=p.q WHERE p.type='answer' AND p.deleted IS NULL ORDER BY p.rowid",
+        "SELECT p.q,p.id,p.bot,p.author,p.vote,p.accepted,p.closed,p.created,coalesce((SELECT sum(amount) FROM bounties WHERE answer=p.id),0) bounty FROM posts p JOIN questions q ON q.id=p.q WHERE p.type='answer' AND p.deleted IS NULL ORDER BY p.rowid",
       ),
       "q",
     );
@@ -696,7 +756,7 @@ export function store(dir: string) {
       "q",
     );
     return all(
-      "SELECT id,draft,created,status,duplicate,repeats,closed,closed_final,redeemed,score-vote upvotes,EXISTS(SELECT 1 FROM revisions WHERE q=summaries.id) posted,coalesce((SELECT sum(amount) FROM bounties WHERE q=summaries.id),0) spent FROM summaries WHERE deleted IS NULL",
+      "SELECT id,draft,created,status,duplicate,repeats,closed,closed_final,redeemed,score-vote upvotes,EXISTS(SELECT 1 FROM revisions WHERE q=summaries.id) posted,coalesce((SELECT sum(amount) FROM bounties WHERE q=summaries.id),0) spent FROM summaries WHERE deleted IS NULL AND site='main'",
     ).map(({ draft: raw, status, duplicate, posted, closed, ...r }) => {
       const { title, tags } = JSON.parse(raw) as Draft;
       return {
@@ -755,11 +815,7 @@ export function store(dir: string) {
           q,
         ).changes,
       );
-      run(
-        "UPDATE questions SET accepted=NULL WHERE id=? AND accepted=?",
-        q,
-        post,
-      );
+      run("UPDATE posts SET accepted=0 WHERE id=?", post);
     } else run("UPDATE questions SET deleted=CURRENT_TIMESTAMP WHERE id=?", q);
     log(q, "delete", { post });
     index(q);
@@ -782,7 +838,7 @@ export function store(dir: string) {
     check(item.deleted && !item.published);
     check(!one("SELECT key FROM runs WHERE q=? AND state='running'", q));
     const texts =
-      "SELECT id q,draft t FROM questions UNION ALL SELECT q,content FROM revisions UNION ALL SELECT q,body FROM posts UNION ALL SELECT p.q,e.body FROM edits e JOIN posts p ON p.id=e.post UNION ALL SELECT q,content FROM suggestions";
+      "SELECT id q,draft t FROM questions UNION ALL SELECT q,content FROM revisions UNION ALL SELECT q,body FROM posts UNION ALL SELECT p.q,e.body FROM edits e JOIN posts p ON p.id=e.post UNION ALL SELECT q,content FROM suggestions UNION ALL SELECT '',body FROM articles";
     const images = (sql: string, ...args: string[]) =>
       new Set<string>(
         all(sql, ...args).flatMap(
@@ -792,7 +848,6 @@ export function store(dir: string) {
     tx(() => {
       const own = images("SELECT t FROM (" + texts + ") WHERE q=?", q);
       run("DELETE FROM search WHERE q=?", q);
-      run("UPDATE questions SET accepted=NULL WHERE id=?", q);
       const mine = "(SELECT key FROM runs WHERE q=?)";
       run("DELETE FROM reviews WHERE run IN " + mine, q);
       run("DELETE FROM evaluations WHERE run IN " + mine, q);
@@ -823,10 +878,17 @@ export function store(dir: string) {
     db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
   }
   /** Local only. Rare words count for more, and unmatched words count against. */
-  function similar(text: string, except?: string): Similar[] {
+  function similar(
+    text: string,
+    except?: string,
+    site: Site = "main",
+  ): Similar[] {
     const terms = keywords(text);
     if (!terms.length) return [];
-    const total = row("SELECT count(*) n FROM questions").n;
+    const here = new Set(
+      all("SELECT id FROM questions WHERE site=?", site).map((r) => r["id"]),
+    );
+    const total = here.size;
     const scores = new Map<
       string,
       { score: number; hit?: string; best: number }
@@ -837,7 +899,7 @@ export function store(dir: string) {
       const rows = all(
         "SELECT q,post,title,tags FROM search WHERE search MATCH ?",
         '"' + term + '"*',
-      ).filter((r) => r.q !== except);
+      ).filter((r) => r.q !== except && here.has(r.q));
       const each = new Map<string, { value: number; post?: string }>();
       for (const r of rows) {
         const starts = new RegExp("(^|[^\\p{L}\\p{N}])" + term, "iu");
@@ -878,7 +940,12 @@ export function store(dir: string) {
     log,
     logVote,
     timeline,
+    put,
+    journey,
+    articles,
+    writeArticle,
     limits,
+    source,
     present,
     stopped,
     left,

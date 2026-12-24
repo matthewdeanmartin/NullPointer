@@ -145,17 +145,17 @@ it("closes an answer with a reason, keeps it out of everything, and reopens it",
   const q = add({ title: "Close" });
   const a = await answered(q);
   await doing(q, { action: "vote", answer: a, value: 1 });
-  await doing(q, { action: "accept", answer: a });
+  await doing(q, { action: "accept", answer: a, value: true });
   await tried(q, a, "worked");
   expect((await send("account")).reputation[pat]).toBe(50);
   await doing(q, { action: "close", answer: a, reason: "rude" }, 400);
   const closed = await doing(q, {
     ...{ action: "close", answer: a, reason: "invented", note: "No such flag" },
   });
-  expect(closed).toMatchObject({ accepted: null, count: 0, verified: 0 });
+  expect(closed).toMatchObject({ accepted: 0, count: 0, verified: 0 });
   expect((await send("account")).reputation[pat]).toBe(0);
   expect(Object.values(siteSource(ctx.s).copies)[0]!.answers).toEqual([]);
-  await doing(q, { action: "accept", answer: a }, 409);
+  await doing(q, { action: "accept", answer: a, value: true }, 409);
   let seen: any;
   act = (tool) => (seen = tool("read_thread"));
   await send(`q/${q}/turn`, { who: sam });
@@ -281,7 +281,7 @@ it("keeps a timeline of what happened, without the noise", async () => {
   await vote(0); // A slip leaves nothing behind.
   await vote(1);
   await vote(-1);
-  await doing(q, { action: "accept", answer: a });
+  await doing(q, { action: "accept", answer: a, value: true });
   await tried(q, a, "worked");
   await doing(q, { action: "close", answer: a, reason: "outdated" });
   await doing(q, { action: "closeQuestion", reason: "typo" });

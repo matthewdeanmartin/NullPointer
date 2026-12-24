@@ -278,7 +278,9 @@ it("gives each voice reputation for its answers", async () => {
   await vote(a!, 1);
   await vote(b!, -1);
   expect(await earned()).toEqual({ [pat]: 10, [sam]: 0 });
-  await send(`q/${q}/action`, { action: "accept", answer: b });
+  await send(`q/${q}/action`, {
+    ...{ action: "accept", answer: b, value: true },
+  });
   expect(await earned()).toEqual({ [pat]: 10, [sam]: 13 });
   await vote(a!, 0);
   await send(`q/${q}/delete`, { post: b });
@@ -475,11 +477,11 @@ it("upgrades replies from before voices had turns", () => {
     db.close();
     const s = store(old);
     expect(s.thread(q)).toMatchObject({
-      accepted: post,
+      accepted: 1,
       posts: [{ bot: "ollama", history: ["Before"] }],
     });
     expect(s.one("SELECT rowid r FROM posts")!.r).toBe(7);
-    expect(() => s.run("UPDATE questions SET accepted='nobody'")).toThrow();
+    expect(s.thread(q).posts[0]!.accepted).toBe(1);
     s.db.close();
   } finally {
     rmSync(old, { recursive: true, force: true });

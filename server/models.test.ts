@@ -11,6 +11,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { api } from "./api.ts";
+import type { Reason } from "./turn.ts";
 import { blank, type Draft, type Profile } from "../contracts/index.ts";
 
 // Never the real credential store of whoever runs the tests.
@@ -92,26 +93,14 @@ describe("models reached over the network", () => {
       });
     });
   }
-  const says = (content: string, usage: object = {}) => ({
-    body: { choices: [{ message: { role: "assistant", content } }], usage },
-  });
-  const uses = (name: string, input: unknown, usage: object = {}) => ({
+  const says = (content: string | object, usage: object = {}) => ({
     body: {
       choices: [
         {
           message: {
             role: "assistant",
-            content: null,
-            tool_calls: [
-              {
-                ...{ id: "call-" + name, type: "function" },
-                function: {
-                  name,
-                  arguments:
-                    typeof input === "string" ? input : JSON.stringify(input),
-                },
-              },
-            ],
+            content:
+              typeof content === "string" ? content : JSON.stringify(content),
           },
         },
       ],
@@ -123,107 +112,154 @@ describe("models reached over the network", () => {
   });
   const router = (p: Partial<Profile> = {}) =>
     voice({ provider: "openrouter", model: "openai/gpt-x", ...p });
+  const told = (i: number): string => calls[i]!.body.messages.at(-1).content;
+  const did = (run: { result: string | null }) =>
+    JSON.parse(run.result!).calls.map((c: any) => c.tool);
 
-  it("lets an OpenRouter model read, answer and stop, and adds up the cost", async () => {
-    const used = (cost: number) => ({
-      ...{ prompt_tokens: 10, completion_tokens: 2, cost },
-    });
-    provider(
-      uses("read_thread", {}, used(0.5)),
-      uses("post_answer", { text: "Because." }, used(0.25)),
-      says("done", used(0.25)),
-    );
+  it("leads an OpenRouter model step by step, and adds up the cost", async () => {
+    const used = { prompt_tokens: 10, completion_tokens: 2, cost: 0.5 };
+    provider(says({ do: "answer", on: null }, used), says("Because.", used));
     const who = router({ route: "openai", effort: "high" });
-    const q = add();
+    add({ title: "Why is the sky blue at noon?" });
+    const q = add({ title: "Why is the sky blue?", body: "At noon" });
     await send(`q/${q}/turn`, { who });
     const run = await ended(q);
     expect(run).toMatchObject({ state: "done", error: null });
     expect(JSON.parse(run.usage!)).toEqual({
-      ...{ prompt_tokens: 30, completion_tokens: 6, cost: 1, calls: 3 },
+      ...{ prompt_tokens: 20, completion_tokens: 4, cost: 1, calls: 2 },
     });
     expect(ctx.s.thread(q).posts[0]).toMatchObject({
       ...{ type: "answer", body: "Because.", bot: who },
     });
+    expect(did(run)).toEqual(["read_thread", "look_around", "post_answer"]);
     const [first, second] = calls;
     expect(first).toMatchObject({
       url: "https://openrouter.ai/api/v1/chat/completions",
       headers: { authorization: "Bearer sk-test" },
       body: {
         ...{ model: "openai/gpt-x", max_tokens: 8000 },
+        ...{ response_format: { type: "json_object" } },
         reasoning: { effort: "high" },
         // A chosen host is never swapped for another one.
         provider: { only: ["openai"], allow_fallbacks: false },
       },
     });
-    const offered = first!.body.tools.map((t: any) => t.function.name);
-    expect(offered).toContain("post_answer");
-    expect(offered).not.toContain("vote_close");
-    expect(second!.body.messages.at(-1)).toMatchObject({
-      ...{ role: "tool", tool_call_id: "call-read_thread" },
-      content: expect.stringContaining('"title":"Why?"'),
-    });
+    // It gets the thread and what is similar, and no tools to choose from.
+    expect(first!.body).not.toHaveProperty("tools");
+    expect(told(0)).toContain('"details": "At noon"');
+    expect(told(0)).toContain("Why is the sky blue at noon?");
+    expect(second!.body).not.toHaveProperty("response_format");
+    // Short instructions, unless the author wrote their own.
+    const system = () => calls[0]!.body.messages[0].content;
+    expect(system().length).toBeLessThan(1600);
+    await send("settings", { prompts: { answer: "Rhyme, always." } });
+    provider(says({ do: "nothing" }));
+    await send(`q/${q}/turn`, { who });
+    await ended(q);
+    expect(system()).toContain("Rhyme, always.");
+    expect(calls).toHaveLength(1);
   });
   it("speaks Ollama's dialect and stays on this computer", async () => {
-    const call = (name: string, input: object) => ({
-      body: {
-        message: { tool_calls: [{ function: { name, arguments: input } }] },
-        ...{ prompt_eval_count: 7, eval_count: 3 },
-      },
+    const reply = (content: string) => ({
+      body: { message: { content }, prompt_eval_count: 7, eval_count: 3 },
     });
-    provider(call("post_comment", { text: "Which?" }), {
-      body: { message: { content: "done" } },
-    });
+    provider(reply('{"do":"ask"}'), reply("Which one?"));
     const q = add();
     await send(`q/${q}/turn`, { who: voice({ provider: "ollama" }) });
     const run = await ended(q);
-    expect(JSON.parse(run.usage!)).toMatchObject({ prompt_tokens: 7 });
+    expect(JSON.parse(run.usage!)).toMatchObject({ prompt_tokens: 14 });
     expect(calls[0]).toMatchObject({
       url: "http://127.0.0.1:11434/api/chat",
-      body: { stream: false },
+      body: { stream: false, format: "json" },
     });
     expect(calls[0]!.headers).not.toHaveProperty("authorization");
-    expect(calls[1]!.body.messages.at(-1)).toMatchObject({
-      ...{ role: "tool", tool_name: "post_comment" },
-    });
+    expect(ctx.s.get(q).status).toBe("revise");
   });
-  it("reminds a model once when it writes where nobody looks", async () => {
-    const text = "The answer is that lists are searched one item at a time.";
-    provider(says(text), uses("post_answer", { text }), says("done"));
-    const who = router();
+  it("shows a model what its own example does, when it fails", async () => {
+    const broken = "Try:\n\n```js\nconsole.log(tottal)\n```";
+    const fixed = broken.replace("tottal", "1 + 1");
+    provider(says({ do: "answer" }), says(broken), says(fixed));
     const q = add();
-    await send(`q/${q}/turn`, { who });
-    await ended(q);
-    expect(calls[1]!.body.messages.at(-1).content).toContain(text);
-    expect(ctx.s.thread(q).posts).toHaveLength(1);
-    // One reminder. After that, silence is taken as the answer.
-    provider(says(text));
-    await send(`q/${q}/turn`, { who });
+    await send(`q/${q}/turn`, { who: router() });
+    const run = await ended(q);
+    expect(told(2)).toContain("'tottal' is not defined");
+    expect(ctx.s.thread(q).posts.map((p) => p.body)).toEqual([fixed]);
+    expect(did(run)).toContain("try_js");
+    // An example that works costs nothing extra.
+    provider(says({ do: "answer" }), says(fixed + " Again."));
+    await send(`q/${q}/turn`, { who: router({ name: "Kim" }) });
     await ended(q);
     expect(calls).toHaveLength(2);
-    provider(says("done"));
-    await send(`q/${q}/turn`, { who });
-    await ended(q);
-    expect(calls).toHaveLength(1);
   });
-  it("lets a model recover from its own bad calls, but not go on forever", async () => {
-    provider(
-      uses("post_answer", "{not json"),
-      uses("delete_everything", {}),
-      uses("post_answer", { text: "Fixed" }),
-      says("done"),
-    );
+  it("edits its own answer, and comments where it means to", async () => {
     const who = router();
     const q = add();
+    provider(says({ do: "answer" }), says("First"));
     await send(`q/${q}/turn`, { who });
     await ended(q);
-    const told = (i: number) => calls[i]!.body.messages.at(-1).content;
-    expect(told(1)).toContain("Check the input");
-    expect(told(2)).toBe("No such tool.");
-    expect(ctx.s.thread(q).posts).toHaveLength(1);
-    provider(uses("read_thread", {}));
+    const { id } = ctx.s.thread(q).posts[0]!;
+    // An id it made up falls back to the answer it has.
+    provider(says({ do: "edit", on: "made-up" }), says("Second"));
+    await send(`q/${q}/turn`, { who });
+    await ended(q);
+    expect(told(0)).toContain("Yours: " + id);
+    provider(says({ do: "comment", on: id }), says("A note"));
+    await send(`q/${q}/turn`, { who });
+    await ended(q);
+    expect(ctx.s.thread(q).posts).toMatchObject([
+      { body: "Second", history: ["First"] },
+      { body: "A note", parent: id },
+    ]);
+  });
+  it("walks every other role to its one result", async () => {
+    const who = router();
+    const q = add({ title: "Old one" });
+    const as = async (role: string, ...replies: Reply[]) => {
+      provider(...replies);
+      const extra = role === "grader" ? { attempt: "I think so" } : {};
+      const reasons: Record<string, Reason> = {
+        ...({ moderator: "check", grader: "recall" } as const),
+        ...({ closer: "close", reviewer: "peer" } as const),
+      };
+      ctx.voices.start(q, who, reasons[role]!, role as "closer", extra);
+      const run = await ended(q);
+      expect(run.error).toBeNull();
+      return did(run).slice(2);
+    };
+    expect(await as("moderator", says({ passes: true }))).toEqual(["vote_up"]);
+    const edit = { why: "Clearer", title: "Why is it old?" };
+    expect(
+      await as("moderator", says({ passes: false, edit, ask: "How old?" })),
+    ).toEqual(["suggest_edit", "post_comment"]);
+    ctx.s.tx(() => {
+      for (const text of ["One", "Two"])
+        ctx.s.post(q, 1, "answer", text, null, "Sam", null, "sam");
+    });
+    const points = { correct: 3, responsive: 3, explained: 3, usable: 3 };
+    const good = says({ ...points, honest: 3, why: "Right" });
+    expect(await as("reviewer", good)).toEqual([
+      ...["review_answer", "review_answer"],
+    ]);
+    // The thread is sent once, however many answers there are.
+    expect(told(1)).not.toContain("# The thread");
+    expect(await as("grader", says({ score: 7, feedback: "Nearly" }))).toEqual([
+      "grade",
+    ]);
+    expect(await as("closer", says({ open: true, why: "Fine" }))).toEqual([
+      "vote_open",
+    ]);
+  });
+  it("asks again once when a reply does not fit, then gives up", async () => {
+    const q = add();
+    const who = router();
+    provider(says("Sure!"), says({ do: "answer" }), says("Good"));
     await send(`q/${q}/turn`, { who });
     expect((await ended(q)).state).toBe("done");
-    expect(calls).toHaveLength(12);
+    expect(told(1)).toContain("did not fit");
+    provider(says({ do: "dance" }));
+    await send(`q/${q}/turn`, { who });
+    expect((await ended(q)).error).toMatch(/not in the expected format/);
+    expect(calls).toHaveLength(2);
   });
   it("explains each failure without repeating what the provider said", async () => {
     const body = { error: "SECRET_SENTINEL" };
@@ -238,11 +274,11 @@ describe("models reached over the network", () => {
     };
     const who = router();
     const errors: [number, RegExp][] = [
-      ...([[401, /key was rejected/]] as [number, RegExp][]),
-      ...([[402, /no credit/]] as [number, RegExp][]),
-      ...([[404, /not found/]] as [number, RegExp][]),
-      ...([[429, /rate limiting/]] as [number, RegExp][]),
-      ...([[500, /error \(500\)/]] as [number, RegExp][]),
+      [401, /key was rejected/],
+      [402, /no credit/],
+      [404, /not found/],
+      [429, /rate limiting/],
+      [500, /error \(500\)/],
     ];
     for (const [status, reason] of errors)
       expect(await fails({ status, body }, who)).toMatch(reason);
@@ -250,8 +286,6 @@ describe("models reached over the network", () => {
     expect(await fails(Error("SECRET_SENTINEL"), who)).toBe(
       "Could not reach the provider.",
     );
-    const local = voice({ provider: "ollama", name: "Local" });
-    expect(await fails({ status: 400, body }, local)).toMatch(/tools/);
     key = undefined;
     expect(await fails({}, who)).toMatch(/Save an OpenRouter API key/);
     expect(calls).toHaveLength(0);
@@ -264,11 +298,7 @@ describe("models reached over the network", () => {
       (_: string, { signal }: RequestInit) =>
         new Promise((done, fail) => {
           release = () => {
-            done(
-              new Response(
-                JSON.stringify(uses("post_answer", { text: "Late" }).body),
-              ),
-            );
+            done(new Response(JSON.stringify(says({ do: "answer" }).body)));
           };
           signal!.addEventListener("abort", () => {
             fail(Error("aborted"));

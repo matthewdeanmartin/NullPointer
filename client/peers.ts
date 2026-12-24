@@ -68,19 +68,54 @@ import { translate } from "./translations";
         }}</small>
       }
       @if (s.peer.mode === "auto" && hasApps(s.peer.voices)) {
-        <label
-          ><input
-            type="checkbox"
-            [ngModel]="s.peer.apps"
-            (ngModelChange)="save({ peer: { apps: $event } })"
-          />
-          {{ t("Let Claude and Codex start by themselves too") }}</label
-        >
-        <small>{{
-          t(
-            "Without this they review only when you ask. Their terms may expect each turn to come from you."
-          )
-        }}</small>
+        @if (s.peer.apps) {
+          <p>
+            {{ t("Claude and Codex review each new answer by themselves.") }}
+            <button type="button" (click)="save({ peer: { apps: false } })">
+              {{ t("Stop that") }}
+            </button>
+          </p>
+        } @else {
+          <p>
+            {{ t("Claude and Codex wait until you ask for a review.") }}
+            @if (!sure()) {
+              <button type="button" class="link" (click)="sure.set(true)">
+                {{ t("Let them start by themselves…") }}
+              </button>
+            }
+          </p>
+          @if (sure()) {
+            <div class="warning">
+              <p>
+                {{
+                  t(
+                    "You gain: every answer is checked without a click. It costs: one turn per reviewer for each new answer, from your plan's limits, also while you are away. Their terms may expect each turn to come from you."
+                  )
+                }}
+              </p>
+              <label
+                ><input
+                  type="checkbox"
+                  [checked]="read()"
+                  (change)="read.set(!read())"
+                />
+                {{ t("I understand what this costs") }}</label
+              >
+              <div class="row">
+                <button
+                  type="button"
+                  [disabled]="!read()"
+                  (click)="save({ peer: { apps: true } }); sure.set(false)"
+                >
+                  {{ t("Let them start by themselves") }}
+                </button>
+                <button type="button" class="link" (click)="sure.set(false)">
+                  {{ t("Cancel") }}
+                </button>
+              </div>
+            </div>
+          }
+        }
       }
       <h3 id="closing">{{ t("Votes to close") }}</h3>
       <p>
@@ -165,6 +200,9 @@ export class Peers {
   voices = input<Profile[]>([]);
   settings = signal<Settings | null>(null);
   message = signal("");
+  /** Two steps before a subscription starts working by itself. */
+  sure = signal(false);
+  read = signal(false);
   t = (key: string) => (key ? translate(key, this.lang()) : "");
   constructor() {
     void api<Settings>("settings")

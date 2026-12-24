@@ -1,0 +1,8 @@
+{{ define "main" }}{{ $a := .Params.about }}<div class="h-resume"><section class="h-card p-contact"><h1 class="p-name">{{ .Title }}</h1>
+{{ with $a.headline }}<p class="p-note">{{ . }}</p>{{ end }}{{ with $a.place }}<p class="p-locality">{{ . }}</p>{{ end }}
+<a class="u-url" href="{{ .Permalink }}" hidden>{{ .Title }}</a>{{ with $a.links }}<ul>{{ range . }}<li><a class="u-url" rel="me" href="{{ .url }}">{{ .label }}</a></li>{{ end }}</ul>{{ end }}</section>
+{{ if .Params.open }}<section class="open"><h2>Open to work</h2>{{ .Params.seeking | replaceRE `\{\{` "&#123;&#123;" | markdownify }}</section>{{ end }}
+{{ with $a.about }}<section class="p-summary">{{ . | replaceRE `\{\{` "&#123;&#123;" | markdownify }}</section>{{ end }}
+{{ with .Params.stops }}<h2>Journey</h2>{{ range . }}<article class="{{ if eq .kind "school" }}p-education{{ else }}p-experience{{ end }} h-event"><h3 class="p-name">{{ with .url }}<a class="u-url" href="{{ . }}">{{ end }}{{ .title }}{{ if .url }}</a>{{ end }}</h3>
+<p>{{ with .place }}<span class="p-location">{{ . }}</span> · {{ end }}{{ with .from }}<time class="dt-start">{{ . }}</time>{{ end }}{{ if and (ne .kind "moment") (or .from .to) }} – {{ with .to }}<time class="dt-end">{{ . }}</time>{{ else }}now{{ end }}{{ end }}</p>
+<div class="p-summary">{{ .text | replaceRE `\{\{` "&#123;&#123;" | markdownify }}</div></article>{{ end }}{{ end }}</div>{{ end }}

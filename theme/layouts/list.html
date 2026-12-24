@@ -4,6 +4,6 @@
 <form action="{{ site.BaseURL }}" data-index="{{ "index.json" | relURL }}"><label>Search questions and answers <input name="q" type="search"></label> <button>Search</button></form>
 <div aria-live="polite" id="matches"></div><script defer src="{{ "search.js" | relURL }}"></script>
 {{ else }}<h1>{{ .Title }}</h1>{{ end }}
-<div class="h-feed">{{ range .Paginator.Pages }}<article class="h-entry"><h2><a class="p-name u-url" href="{{ .RelPermalink }}">{{ .Title }}</a></h2>{{ with .Params.question }}<p class="p-summary">{{ . | plainify | truncate 160 }}</p>{{ end }}{{ partial "tags.html" . }}</article>{{ end }}</div>
+<div class="h-feed">{{ $pages := .Pages }}{{ if .IsHome }}{{ $pages = where site.RegularPages "Section" "questions" }}{{ end }}{{ range (.Paginate $pages).Pages }}<article class="h-entry"><h2><a class="p-name u-url" href="{{ .RelPermalink }}">{{ .Title }}</a></h2>{{ with .Params.question }}<p class="p-summary">{{ . | plainify | truncate 160 }}</p>{{ end }}{{ with .Params.text }}<p class="p-summary">{{ . | plainify | truncate 160 }}</p>{{ end }}{{ partial "tags.html" . }}</article>{{ end }}</div>
 {{ template "_internal/pagination.html" . }}
 {{ end }}

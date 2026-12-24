@@ -1,5 +1,5 @@
-{{- /* No dates: the archive does not publish when anything was asked. */ -}}
-{{- $pages := .Pages -}}{{- if .IsHome -}}{{- $pages = site.RegularPages -}}{{- end -}}
+{{- /* Posts have dates. Questions do not: when one was asked is private. */ -}}
+{{- $pages := .Pages -}}{{- if .IsHome -}}{{- $pages = (where site.RegularPages "Section" "posts").ByDate.Reverse -}}{{- $pages = $pages | append (where site.RegularPages "Section" "questions") -}}{{- end -}}
 {{- printf "<?xml version=\"1.0\" encoding=\"utf-8\"?>" | safeHTML }}
 <rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
 <channel>
@@ -11,8 +11,9 @@
 {{ range $pages }}<item>
 <title>{{ .Title }}</title>
 <link>{{ .Permalink }}</link>
-<guid>{{ .Permalink }}</guid>
-<description>{{ partial "plain.html" (.Params.question | default "") | truncate 400 }}</description>
+<guid>{{ .Permalink }}</guid>{{ if eq .Section "posts" }}
+<pubDate>{{ .Date.Format "Mon, 02 Jan 2006 15:04:05 -0700" }}</pubDate>{{ end }}
+<description>{{ partial "plain.html" (.Params.question | default .Params.text | default "") | truncate 400 }}</description>
 {{ range .Params.tags }}<category>{{ . }}</category>
 {{ end }}</item>
 {{ end }}</channel>

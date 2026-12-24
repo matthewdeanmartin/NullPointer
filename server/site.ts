@@ -19,6 +19,7 @@ import {
   redact,
   forPublic,
 } from "../contracts/index.ts";
+import { extras, inOrder, type Extras } from "../contracts/journey.ts";
 import { fingerprint } from "./provider.ts";
 import { type Store, check } from "./store.ts";
 
@@ -26,6 +27,7 @@ export function buildSite(
   pages: Record<string, Copy>,
   base: string,
   demo = false,
+  extra: Extras = {},
 ) {
   const folder = mkdtempSync(join(tmpdir(), "nullpointer-"));
   try {
@@ -66,6 +68,25 @@ export function buildSite(
         }) + "\n",
       );
     }
+    const { about, stops, seeking, articles } = extras.parse(extra);
+    const file = (name: string, data: object) => {
+      const path = join(folder, "content", name);
+      mkdirSync(join(path, ".."), { recursive: true });
+      writeFileSync(path, JSON.stringify(data) + "\n");
+    };
+    if (about || stops?.length || seeking !== undefined)
+      file("about.md", {
+        ...{ title: about?.name || "About me", layout: "about" },
+        params: {
+          ...{ about: about ?? {}, seeking: seeking ?? "" },
+          stops: inOrder((stops ?? []).map((s) => ({ ...s, id: "" }))),
+          open: seeking !== undefined,
+        },
+      });
+    for (const [slug, { title, body, date }] of Object.entries(articles ?? {}))
+      file(`posts/${slug}.md`, {
+        ...{ title, date, params: { text: body, author: about?.name ?? "" } },
+      });
     execFileSync("hugo", ["--noBuildLock"], {
       cwd: folder,
       stdio: "pipe",
@@ -110,6 +131,7 @@ export function writeFiles(dest: string, files: Record<string, string>) {
 export function render(
   pages: Record<string, Copy>,
   base: string,
+  extra: Extras = {},
 ): Promise<Record<string, string>> {
   return new Promise((resolve, reject) => {
     const worker = new Worker(
@@ -119,7 +141,7 @@ export function render(
         import.meta.url,
       ),
       {
-        workerData: { pages, base },
+        workerData: { pages, base, extra },
       },
     );
     worker.once("message", resolve);
@@ -132,7 +154,7 @@ export function render(
 // Pin one latest submitted revision per question. Working drafts never enter this projection.
 function sources(s: Store) {
   const rows = s.all(
-    "SELECT q,version,content FROM revisions r WHERE version=(SELECT MAX(version) FROM revisions WHERE q=r.q) AND q IN (SELECT id FROM questions WHERE deleted IS NULL) ORDER BY q",
+    "SELECT q,version,content FROM revisions r WHERE version=(SELECT MAX(version) FROM revisions WHERE q=r.q) AND q IN (SELECT id FROM questions WHERE deleted IS NULL AND site='main') ORDER BY q",
   );
   const entries = rows.map(({ q, version, content }) => {
     const page = JSON.parse(content);
@@ -164,13 +186,44 @@ function sources(s: Store) {
     base: prior?.base ?? "",
     source: fingerprint([
       entries,
+      s.journey(),
+      s.articles(),
       s.one("SELECT count(*) total FROM site_exports"),
     ]),
   };
 }
+const lastExtras = (s: Store): Extras => {
+  const saved = s.setting("published.extras");
+  return (saved && extras.safeParse(JSON.parse(saved)).data) || {};
+};
 export function siteSource(s: Store) {
   const { entries, base, source } = s.tx(() => sources(s));
+  const { name, headline, about, place, links, stops, seeking } = s.journey();
+  const offered: Extras = {
+    about: {
+      ...{ name, headline, about: forPublic(about), place, links },
+    },
+    stops: stops.map(({ id: _, text, ...rest }) => ({
+      ...rest,
+      text: forPublic(text),
+    })),
+    seeking: forPublic(seeking.text),
+    articles: Object.fromEntries(
+      s
+        .articles()
+        .filter((a) => a.posted)
+        .map((a) => [
+          a.slug,
+          {
+            ...{ title: a.title, body: forPublic(a.body) },
+            date: a.created.slice(0, 10),
+          },
+        ]),
+    ),
+  };
   return {
+    /** All that could be published about the author, and what already is. */
+    ...{ offered, published: lastExtras(s) },
     source,
     base,
     copies: Object.fromEntries(entries.map((e) => [e.slug, e.copy])) as Record<
@@ -179,10 +232,15 @@ export function siteSource(s: Store) {
     >,
   };
 }
+type Build = (
+  pages: Record<string, Copy>,
+  base: string,
+  extra: Extras,
+) => Record<string, string> | Promise<Record<string, string>>;
 export async function publish(
   s: Store,
   input: Publication,
-  build: typeof render | typeof buildSite = buildSite,
+  build: Build = (pages, base, extra) => buildSite(pages, base, false, extra),
 ) {
   const { entries, source, base } = s.tx(() => sources(s));
   check(input.source === source);
@@ -197,11 +255,13 @@ export async function publish(
     check(
       base === input.base &&
         Object.keys(old).length &&
-        Object.keys(input.copies).length === 0,
+        Object.keys(input.copies).length === 0 &&
+        !input.extras,
     );
   else {
     check(
-      entries.length && entries.length === Object.keys(input.copies).length,
+      (entries.length || input.extras) &&
+        entries.length === Object.keys(input.copies).length,
     );
     for (const e of entries) {
       const copy = input.copies[e.slug];
@@ -209,16 +269,21 @@ export async function publish(
       pages[e.slug] = copy;
     }
   }
+  const before =
+    base === input.base && s.setting("published.extras")
+      ? lastExtras(s)
+      : undefined;
   const previous: Record<string, string> =
-    !input.approval && Object.keys(old).length
-      ? await build(old, input.base)
+    !input.approval && (Object.keys(old).length || before)
+      ? await build(old, input.base, before ?? {})
       : {};
-  const files = await build(pages, input.base);
+  const files = await build(pages, input.base, input.extras ?? {});
   check(s.tx(() => sources(s)).source === source);
   const digest = fingerprint({
     source,
     base: input.base,
     withdraw: input.withdraw,
+    extras: input.extras ?? {},
     pages,
     files,
   });
@@ -259,6 +324,7 @@ export async function publish(
       input.base,
       Number(input.withdraw),
     );
+    s.put("published.extras", input.extras ? JSON.stringify(input.extras) : "");
     // A question deleted since the last export is gone from this one too.
     s.run("UPDATE publications SET copy=NULL WHERE base=?", input.base);
     for (const { q, version, slug, selected } of entries) {

@@ -2,8 +2,8 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{{ if not .IsHome }}{{ .Title }} · {{ end }}NullPointer{{ if site.Params.demo }} demo{{ end }}</title>
 <link rel="canonical" href="{{ .Permalink }}">{{ with .OutputFormats.Get "rss" }}<link rel="alternate" type="application/rss+xml" title="{{ site.Title }}" href="{{ .RelPermalink }}">{{ end }}
-<link rel="alternate" type="text/markdown" title="For language models" href="{{ "llms.txt" | relURL }}">{{ if eq .Kind "page" }}
+<link rel="alternate" type="text/markdown" title="For language models" href="{{ "llms.txt" | relURL }}">{{ if and .IsPage (eq .Section "questions") }}
 {{ partial "qa.html" . }}{{ end }}
 <link rel="stylesheet" href="{{ "style.css" | relURL }}">
-</head><body><header><nav><a href="{{ site.BaseURL }}"><b>NullPointer</b></a> <a href="{{ "tags/" | relURL }}">Tags</a>{{ if site.Params.demo }}<span>Sample archive</span>{{ end }}</nav></header>
+</head><body><header><nav><a href="{{ site.BaseURL }}"><b>NullPointer</b></a> <a href="{{ "tags/" | relURL }}">Tags</a>{{ with site.GetPage "/posts" }} <a href="{{ .RelPermalink }}">Posts</a>{{ end }}{{ with site.GetPage "/about" }} <a href="{{ .RelPermalink }}">About</a>{{ end }}{{ if site.Params.demo }}<span>Sample archive</span>{{ end }}</nav></header>
 <main>{{ block "main" . }}{{ end }}</main></body></html>

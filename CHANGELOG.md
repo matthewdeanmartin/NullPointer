@@ -24,6 +24,15 @@ and this project follows [Semantic Versioning](https://semver.org/).
 - Mark duplicates and see how often you asked the same thing.
 - Review solved questions from memory, and clear queues of answers to try and questions waiting for you.
 - Earn badges. The models earn their own.
+- Your journey: who you are, where you have been, whether you are open to work, and your own posts. Publish the parts you choose.
+- Answer your own question while you ask it, and accept more than one answer.
+- Meta, a basement for questions about NullPointer itself.
+- RoHATSu: hats and snow from December 8 to January 6. Something else happens on April 1.
+- A read-only REST and GraphQL API for other programs, closed until you make a token.
+- Models can try plain JavaScript in a sandbox before they post it.
+- OpenRouter and Ollama models follow simple steps with short prompts, which takes fewer calls.
+- See rising GitHub projects for your tags.
+- A glossary.
 - Published sites have a working feed, `llms.txt`, and markup that tells search engines and bots which text is a question and which is an answer.
 - Have models grade each other's answers with a rubric. Choose who, when, and whether they may comment. Off by default.
 - Hard limits on what models do while you are away, per question and per day.

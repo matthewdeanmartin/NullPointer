@@ -149,6 +149,10 @@ test("turn on peer review and votes to close, then improve a question", async ({
   await box.getByLabel("Votes needed").selectOption("1");
   await expect(box.getByText("Saved")).toBeVisible();
   await accessible(page);
+  // A subscription does not start working by itself after one click.
+  await box.getByRole("combobox", { name: /^When/ }).selectOption("auto");
+  await expect(box.getByText("Let them start by themselves")).toHaveCount(0);
+  await box.getByRole("combobox", { name: /^When/ }).selectOption("asked");
   await page.reload();
   await expect(box.getByLabel("Votes needed")).toHaveValue(/1/);
   await ask(page, "My script is not working");

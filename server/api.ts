@@ -25,6 +25,7 @@ import {
   type RequestSpec,
   type Role,
   type Settings,
+  sites,
 } from "../contracts/index.ts";
 import { parseQuery } from "../contracts/query.ts";
 import { store, check } from "./store.ts";
@@ -50,6 +51,12 @@ import {
 import { sources } from "../contracts/person.ts";
 import { LookupError, lookUp } from "./people.ts";
 import { defaults, prompts } from "./prompts.ts";
+import { article } from "../contracts/journey.ts";
+import { earnedHats } from "../contracts/hats.ts";
+import { open } from "./open.ts";
+import { rising } from "./rising.ts";
+import { cloned } from "./manual.ts";
+import { ready } from "./try.ts";
 import { take, turns, type Reason, type Taker } from "./turn.ts";
 import { wakes } from "../contracts/wake.ts";
 import { questionReasons } from "../contracts/review.ts";
@@ -73,7 +80,7 @@ const action = z.discriminatedUnion("action", [
     body,
   }),
   z.object({ action: z.literal("edit"), post: id, body }),
-  z.object({ action: z.literal("accept"), answer: id.nullable() }),
+  z.object({ action: z.literal("accept"), answer: id, value: z.boolean() }),
   z.object({
     action: z.literal("vote"),
     /** Null votes on the question itself. */
@@ -119,6 +126,8 @@ export interface Options {
   site?: () => Promise<string>;
   /** The app's version, when this is the desktop app. */
   desktop?: string;
+  /** Asks GitHub for nothing by itself. For tests. */
+  offline?: boolean;
   /** Present when Windows runs the site and can start it again. */
   restart?: () => void;
 }
@@ -134,8 +143,10 @@ export async function api(
     site = async () => "http://127.0.0.1:" + port,
     desktop,
     restart,
+    offline = false,
   }: Options = {},
 ) {
+  await ready();
   const app = fastify({ bodyLimit: 4_000_000 });
   const s = store(dir);
   const runs = runner(s, adapter);
@@ -204,9 +215,10 @@ export async function api(
   });
   function account() {
     const prefs = s.row("SELECT * FROM preferences");
-    const { stats, ...rest } = standings(s.facts());
+    const facts = s.facts();
+    const { stats, ...rest } = standings(facts);
     const inbox = s.all(
-      "SELECT p.rowid seq,p.id,p.q,p.body,p.author,p.created,json_extract(draft,'$.title') title FROM posts p JOIN questions ON questions.id=p.q WHERE p.run IS NOT NULL AND p.deleted IS NULL AND questions.deleted IS NULL ORDER BY p.rowid DESC",
+      "SELECT p.rowid seq,p.id,p.q,p.body,p.author,p.created,json_extract(draft,'$.title') title,site FROM posts p JOIN questions ON questions.id=p.q WHERE p.run IS NOT NULL AND p.deleted IS NULL AND questions.deleted IS NULL ORDER BY p.rowid DESC",
     );
     return {
       profiles: s.all("SELECT * FROM profiles ORDER BY rowid"),
@@ -215,6 +227,8 @@ export async function api(
       read: prefs.inbox_read,
       stats,
       ...rest,
+      hats: earnedHats(facts, s.articles()),
+      hat: s.setting("hat"),
     };
   }
   app.get("/api/account", async () => account());
@@ -271,6 +285,10 @@ export async function api(
       peer: s.peer(),
       closing: s.closing(),
       limits: s.limits(),
+      journey: s.journey(),
+      hat: s.setting("hat"),
+      rising: s.setting("rising.off") !== "1",
+      ...(cloned() ? { metaSource: s.source() } : {}),
       following: s.following(),
     };
   }
@@ -279,19 +297,18 @@ export async function api(
     const input = settings.parse(req.body);
     for (const name of clis)
       check(validPath(name, input.paths?.[name] ?? ""), 400);
-    const put = (key: string, value: string) =>
-      value
-        ? s.run(
-            "INSERT INTO settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-            key,
-            value,
-          )
-        : s.run("DELETE FROM settings WHERE key=?", key);
+    const { put } = s;
     s.tx(() => {
       if (input.about !== undefined) put("about", input.about);
       if (input.person) put("person", JSON.stringify(input.person));
       if (input.following) put("following", JSON.stringify(input.following));
       if (input.peer) put("peer", JSON.stringify(input.peer));
+      if (input.metaSource !== undefined)
+        put("meta.source", input.metaSource ? "1" : "");
+      if (input.journey) put("journey", JSON.stringify(input.journey));
+      if (input.hat !== undefined) put("hat", input.hat);
+      if (input.rising !== undefined)
+        put("rising.off", input.rising ? "" : "1");
       if (input.limits) put("limits", JSON.stringify(input.limits));
       if (input.closing) put("closing", JSON.stringify(input.closing));
       if (input.moderation) {
@@ -431,9 +448,13 @@ export async function api(
   });
   app.post("/api/similar", async (req) => {
     const input = z
-      .strictObject({ text: z.string().max(1000), except: id.optional() })
+      .strictObject({
+        text: z.string().max(1000),
+        except: id.optional(),
+        site: z.enum(sites).optional(),
+      })
       .parse(req.body);
-    return s.similar(input.text, input.except);
+    return s.similar(input.text, input.except, input.site);
   });
   const starts: Record<(typeof imageTypes)[number], RegExp> = {
     // eslint-disable-next-line no-control-regex -- the first bytes of a PNG
@@ -492,26 +513,34 @@ export async function api(
     return { ok: true };
   });
   app.get("/api/archive", async (req) => {
-    const { term = "", literal } = z
+    const {
+      term = "",
+      literal,
+      site,
+    } = z
       .object({
+        site: z.enum(sites).default("main"),
         term: z.string().max(500).optional(),
         literal: z.string().optional(),
       })
       .parse(req.query);
     return {
-      items: s.list(term.trim(), literal === "1"),
+      items: s.list(term.trim(), literal === "1", site),
       problems: literal === "1" ? [] : parseQuery(term).problems,
       following: s.following(),
       synonyms: s.all("SELECT alias,tag FROM synonyms ORDER BY alias"),
       deleted: s.row(
-        "SELECT count(*) n FROM questions WHERE deleted IS NOT NULL",
+        "SELECT count(*) n FROM questions WHERE deleted IS NOT NULL AND site=?",
+        site,
       ).n,
       tags: s.all(
-        "SELECT t.tag,t.description,t.rowid firstSeen,min(nullif(json_extract(q.draft,'$.title'),'')) example,count(*) total,sum(q.updated>=datetime('now','-7 days')) week FROM tags t JOIN labels l ON l.tag=t.tag JOIN questions q ON q.id=l.q WHERE q.deleted IS NULL GROUP BY t.tag ORDER BY total DESC,t.tag",
+        "SELECT t.tag,t.description,t.rowid firstSeen,min(nullif(json_extract(q.draft,'$.title'),'')) example,count(*) total,sum(q.updated>=datetime('now','-7 days')) week FROM tags t JOIN labels l ON l.tag=t.tag JOIN questions q ON q.id=l.q WHERE q.deleted IS NULL AND q.site=? GROUP BY t.tag ORDER BY total DESC,t.tag",
+        site,
       ),
       pointers: s
         .all(
-          "select distinct json_extract(draft,'$.pointer') p from questions where deleted is null",
+          "select distinct json_extract(draft,'$.pointer') p from questions where deleted is null and site=?",
+          site,
         )
         .map((t) => t.p)
         .filter(Boolean),
@@ -526,13 +555,17 @@ export async function api(
     s.timeline(z.object({ id }).parse(req.params).id),
   );
   app.post("/api/new", async (req) => {
-    const { key, source } = z
-      .object({ key: id, source: id.optional() })
+    const { key, source, site } = z
+      .object({
+        key: id,
+        source: id.optional(),
+        site: z.enum(sites).default("main"),
+      })
       .parse(req.body);
     return s.tx(() => {
-      const item = s.create(key);
+      const item = s.create(key, undefined, site);
       if (source) {
-        s.get(source);
+        check(s.get(source).site === site);
         s.run("INSERT OR IGNORE INTO links VALUES(?,?)", key, source);
       }
       return item;
@@ -612,10 +645,11 @@ export async function api(
           );
           break;
         case "accept":
-          s.log(q, a.answer ? "accept" : "unaccept", {
-            post: a.answer ?? s.get(q).accepted,
-          });
-          s.run("UPDATE questions SET accepted=? WHERE id=?", a.answer, q);
+          s.log(q, a.value ? "accept" : "unaccept", { post: a.answer });
+          s.run(
+            "UPDATE posts SET accepted=? WHERE id=?",
+            ...[Number(a.value), a.answer],
+          );
           break;
         case "close":
           s.run(
@@ -629,11 +663,7 @@ export async function api(
             detail: a.reason ?? "",
           });
           if (a.reason)
-            s.run(
-              "UPDATE questions SET accepted=NULL WHERE id=? AND accepted=?",
-              q,
-              a.answer,
-            );
+            s.run("UPDATE posts SET accepted=0 WHERE id=?", a.answer);
           break;
         case "closeQuestion":
           s.closeByAuthor(q, a.reason, a.note);
@@ -652,7 +682,7 @@ export async function api(
           break;
         case "link":
           check(q !== a.target);
-          s.get(a.target);
+          check(s.get(a.target).site === s.get(q).site);
           s.run("INSERT OR IGNORE INTO links VALUES(?,?)", q, a.target);
           break;
         case "outcome":
@@ -727,7 +757,9 @@ export async function api(
         effort: z.enum(efforts),
       })
       .parse(req.body);
-    check(!s.live(q).verified);
+    const { verified, site } = s.live(q);
+    // Reputation belongs to the main site, so it cannot be spent in Meta.
+    check(!verified && site === "main");
     check(myReputation(standings(s.facts()).stats) >= amount);
     check(!s.one("SELECT id FROM bounties WHERE q=? AND answer IS NULL", q));
     const key = randomUUID();
@@ -740,6 +772,33 @@ export async function api(
       throw e;
     }
     return s.thread(q);
+  });
+  const keys = open(app, s, "http://" + host);
+  app.get("/api/tokens", async () => keys.list());
+  app.post("/api/tokens", async (req) => {
+    const { name } = z
+      .strictObject({ name: z.string().trim().min(1).max(60) })
+      .parse(req.body);
+    // The only time anyone sees it.
+    return { token: keys.create(name), tokens: keys.list() };
+  });
+  app.post("/api/tokens/revoke", async (req) => {
+    check(keys.revoke(z.object({ id }).parse(req.body).id).changes, 404);
+    return keys.list();
+  });
+  app.get("/api/rising", async () => (offline ? [] : rising(s)));
+  app.get("/api/articles", async () => s.articles());
+  app.post("/api/articles", async (req) => {
+    const { id: key, ...input } = article.extend({ id }).parse(req.body);
+    s.tx(() => {
+      s.writeArticle(key, input);
+    });
+    return s.articles();
+  });
+  app.post("/api/articles/delete", async (req) => {
+    const { id: key } = z.object({ id }).parse(req.body);
+    check(s.run("DELETE FROM articles WHERE id=?", key).changes, 404);
+    return s.articles();
   });
   app.get("/api/review", async () => queues(s.facts()));
   app.post("/api/q/:id/recall", async (req) => {

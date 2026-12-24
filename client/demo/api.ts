@@ -20,10 +20,12 @@ import {
   standings,
   type QuestionFact,
 } from "../../contracts/reputation.ts";
+import type { Article, Journey } from "../../contracts/journey.ts";
+import { earnedHats } from "../../contracts/hats.ts";
 import type { Happening } from "../../contracts/timeline.ts";
 import { noClosing, noPeers, usualLimits } from "../../contracts/review.ts";
 import { wakes } from "../../contracts/wake.ts";
-import { seeds } from "./seed";
+import { sampleJourney, seeds } from "./seed";
 import { consider } from "./socrates";
 
 /**
@@ -38,7 +40,7 @@ export const desktop = signal("");
 type Question = Omit<
   Thread,
   | keyof Draft
-  | ("status" | "verified" | "count" | "score" | "suggestions")
+  | ("status" | "verified" | "count" | "score" | "suggestions" | "accepted")
   | ("repeats" | "main" | "recalls")
 > & {
   draft: Draft;
@@ -55,6 +57,9 @@ interface State0 {
   descriptions: Record<string, string>;
   synonyms: { alias: string; tag: string }[];
   following: Following;
+  journey: Journey;
+  articles: Article[];
+  hat: string;
 }
 const socrates: Profile = {
   id: "socrates",
@@ -90,7 +95,7 @@ function begin(): State0 {
       ...{ duplicate: null, bounties: [], recalls: [] },
       ...{ closed: null, closed_note: "", closed_final: 0, redeemed: 0 },
       ...{ closeVotes: [], peers: [], events: [] },
-      accepted: s.accepted === undefined ? null : ids[s.accepted]!,
+      site: "main",
       revisions: [{ ...s.draft, version: 1, created: at(0) }],
       posts: s.posts.map((p, i) => ({
         id: ids[i]!,
@@ -105,6 +110,7 @@ function begin(): State0 {
         history: p.was ? [p.was] : [],
         vote: p.vote ?? 0,
         ...{ deleted: null, closed: null, closed_note: "" },
+        accepted: Number(s.accepted === i),
       })),
       outcomes: (s.outcomes ?? []).map((o, i) => ({
         ...{ answer: ids[o.on]!, result: o.result },
@@ -134,9 +140,11 @@ function begin(): State0 {
     },
     synonyms: [{ alias: "sqlite3", tag: "sqlite" }],
     following: { watched: [], ignored: [] },
+    ...sampleJourney(),
+    hat: "",
   };
 }
-const key = "nullpointer-demo-6";
+const key = "nullpointer-demo-8";
 function load(): State0 {
   try {
     const saved = localStorage.getItem(key);
@@ -185,7 +193,7 @@ function summary(q: Question): Summary {
     ...q.draft,
     ...{ id: q.id, version: q.version, updated: q.updated },
     ...{ created: q.created, viewed: q.viewed, deleted: q.deleted },
-    ...{ bookmark: q.bookmark, accepted: q.accepted, published: 0 },
+    ...{ bookmark: q.bookmark, published: 0, site: q.site },
     status: !posted(q) ? "draft" : waiting ? "revise" : "submitted",
     verified: Number(
       answers.some(
@@ -193,6 +201,7 @@ function summary(q: Question): Summary {
       ),
     ),
     count: answers.length,
+    accepted: answers.filter((a) => a.accepted).length,
     ...{ vote: q.vote, score: q.vote + q.voters.length },
     duplicate: q.duplicate,
     ...{ closed: q.closed, closed_note: q.closed_note },
@@ -261,7 +270,7 @@ const holds: Record<State, (r: Summary) => unknown> = {
   closed: (r) => r.closed,
   deleted: (r) => r.deleted,
 };
-function list(term: string, literal: boolean): Summary[] {
+function list(term: string, literal: boolean, site = "main"): Summary[] {
   const query = parseQuery(literal ? "" : term);
   if (literal && term) query.phrases.push(term);
   const trash = query.is.includes("deleted");
@@ -280,7 +289,7 @@ function list(term: string, literal: boolean): Summary[] {
     );
   const found: { row: Summary; score: number }[] = [];
   for (const q of state.questions) {
-    if (Boolean(q.deleted) !== trash) continue;
+    if (Boolean(q.deleted) !== trash || q.site !== site) continue;
     const row = summary(q);
     if (
       !tags.every((t) => row.tags.includes(t)) ||
@@ -318,8 +327,10 @@ function list(term: string, literal: boolean): Summary[] {
     )
     .map((f) => f.row);
 }
-function similar(text: string, except?: string): Similar[] {
-  const pool = state.questions.filter((q) => !q.deleted && q.id !== except);
+function similar(text: string, except?: string, site = "main"): Similar[] {
+  const pool = state.questions.filter(
+    (q) => !q.deleted && q.id !== except && q.site === site,
+  );
   const terms = keywords(text);
   const scores = new Map<string, { score: number; hit?: string }>();
   let possible = 0;
@@ -361,7 +372,7 @@ function similar(text: string, except?: string): Similar[] {
 /** The server counts from the same facts, so the rules exist only once. */
 const facts = () =>
   state.questions
-    .filter((q) => !q.deleted)
+    .filter((q) => !q.deleted && q.site === "main")
     .map((q): QuestionFact => {
       const { status, repeats } = summary(q);
       return {
@@ -378,7 +389,7 @@ const facts = () =>
           .map((p) => ({
             ...{ id: p.id, bot: p.bot, author: p.author, vote: p.vote },
             ...{ created: p.created, closed: !!p.closed },
-            accepted: q.accepted === p.id,
+            accepted: !!p.accepted,
             bounty: q.bounties
               .filter((b) => b.answer === p.id)
               .reduce((n, b) => n + b.amount, 0),
@@ -401,6 +412,7 @@ function account() {
     inbox: replies.map((p, i) => ({ ...p, seq: replies.length - i })),
     read: Math.min(state.read, 1e9),
     ...standings(facts()),
+    ...{ hats: earnedHats(facts(), state.articles), hat: state.hat },
   });
 }
 function following(): Following {
@@ -457,19 +469,22 @@ const settings = () => ({
   moderation: { voice: "", auto: false },
   ...{ peer: noPeers, closing: noClosing, limits: usualLimits },
   following: copy(following()),
+  ...{ journey: copy(state.journey), hat: state.hat, rising: false },
 });
 function archive(params: URLSearchParams) {
   const term = (params.get("term") ?? "").trim();
   const literal = params.get("literal") === "1";
-  const open = state.questions.filter((q) => !q.deleted);
+  const site = params.get("site") ?? "main";
+  const here = state.questions.filter((q) => q.site === site);
+  const open = here.filter((q) => !q.deleted);
   const names = [...new Set(open.flatMap((q) => q.draft.tags))];
   const week = stamp(Date.now() - 7 * 86_400_000);
   return copy({
-    items: list(term, literal),
+    items: list(term, literal, site),
     problems: literal ? [] : parseQuery(term).problems,
     synonyms: state.synonyms,
     following: following(),
-    deleted: state.questions.length - open.length,
+    deleted: here.length - open.length,
     tags: names
       .map((tag, i) => {
         const with_ = open.filter((q) => q.draft.tags.includes(tag));
@@ -521,7 +536,7 @@ function turn(q: Question, reason: string, parent: string | null = null) {
           parent: (move.tool === "post_comment" && move.answer) || null,
           ...{ author: "Socrates", bot: "socrates", run: run.key },
           ...{ history: [], vote: 0, deleted: null },
-          ...{ closed: null, closed_note: "" },
+          ...{ closed: null, closed_note: "", accepted: 0 },
         });
       q.updated = stamp();
       run.state = "done";
@@ -577,10 +592,8 @@ function act(q: Question, a: any) {
       break;
     }
     case "accept":
-      log(q, a.answer ? "accept" : "unaccept", {
-        post: a.answer ?? q.accepted,
-      });
-      q.accepted = a.answer && answer(a.answer).id;
+      answer(a.answer).accepted = Number(a.value);
+      log(q, a.value ? "accept" : "unaccept", { post: a.answer });
       break;
     case "close": {
       const p = answer(a.answer);
@@ -589,7 +602,7 @@ function act(q: Question, a: any) {
       log(q, a.reason ? "closeAnswer" : "reopenAnswer", {
         ...{ post: p.id, detail: a.reason ?? "" },
       });
-      if (a.reason && q.accepted === p.id) q.accepted = null;
+      if (a.reason) p.accepted = 0;
       break;
     }
     case "closeQuestion":
@@ -649,7 +662,13 @@ function act(q: Question, a: any) {
         ...{ id: crypto.randomUUID(), type: a.type, parent: a.parent },
         ...{ author: "me", bot: null, run: null, version: q.version },
         ...{ body: a.body.trim(), created: stamp(), history: [] },
-        ...{ vote: 0, deleted: null, closed: null, closed_note: "" },
+        ...{
+          vote: 0,
+          deleted: null,
+          closed: null,
+          closed_note: "",
+          accepted: 0,
+        },
       });
       if (called) turn(q, "reply", a.parent);
     }
@@ -699,6 +718,7 @@ function question(id: string, verb: string, data: any) {
       break;
     case "bounty":
       if (
+        q.site === "meta" ||
         q.closed ||
         summary(q).verified ||
         !bountySizes.includes(data.amount) ||
@@ -733,7 +753,7 @@ function question(id: string, verb: string, data: any) {
       log(q, "delete", { post: data.post ?? null });
       if (data.post) {
         q.posts.find((p) => p.id === data.post)!.deleted = stamp();
-        if (q.accepted === data.post) q.accepted = null;
+        q.posts.find((p) => p.id === data.post)!.accepted = 0;
       } else q.deleted = stamp();
       break;
     case "restore":
@@ -759,12 +779,31 @@ function answerCall(path: string, data: any): unknown {
       return account();
     case "archive":
       return archive(url.searchParams);
+    case "rising":
+      return [];
+    case "articles": {
+      if (id === "delete")
+        state.articles = state.articles.filter((a) => a.id !== data.id);
+      else if (data) {
+        const old = state.articles.find((a) => a.id === data.id);
+        const posted = Number(data.posted);
+        if (old) Object.assign(old, data, { posted, updated: stamp() });
+        else
+          state.articles.unshift({
+            ...{ ...data, posted, slug: data.id },
+            ...{ created: stamp(), updated: stamp() },
+          });
+      }
+      return copy(state.articles);
+    }
     case "review":
       return queues(facts());
     case "similar":
-      return similar(data.text, data.except);
+      return similar(data.text, data.except, data.site);
     case "settings":
       if (data?.following) state.following = data.following;
+      if (data?.journey) state.journey = data.journey;
+      if (data?.hat !== undefined) state.hat = data.hat;
       if (data?.about !== undefined) state.about = data.about;
       if (data?.person) state.person = data.person;
       if (data?.moderation || data?.peer || data?.closing || data?.limits)
@@ -782,7 +821,12 @@ function answerCall(path: string, data: any): unknown {
       state.questions.unshift({
         ...{ id: data.key, version: 1, draft: copy(blank) },
         ...{ created: at, updated: at, viewed: at, deleted: null },
-        ...{ bookmark: 0, published: 0, accepted: null, revisions: [] },
+        ...{
+          bookmark: 0,
+          published: 0,
+          revisions: [],
+          site: data.site ?? "main",
+        },
         ...{ vote: 0, voters: [], duplicate: null },
         ...{ bounties: [], recalls: [], closeVotes: [], peers: [] },
         events: [],

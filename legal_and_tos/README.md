@@ -4,6 +4,10 @@ Research notes for whoever (or whatever) works on NullPointer next. Checked 2026
 This is an engineer's reading, not legal advice. Policies change, so re-fetch the source
 before relying on a quote. **Quoted** text is verbatim. **Reading** is interpretation.
 
+Who decided this: earlier AI sessions wrote these notes and the rules in them. They are advice to weigh,
+not decisions by the owner. The owner has since chosen vote arrows with a score, several accepted answers,
+and hats in December under a name of our own, RoHATSu.
+
 Contents: [rules to keep](#rules-to-keep) · [Anthropic](#anthropic) · [OpenAI](#openai) ·
 [what t3code does](#what-t3code-does-and-does-not-prove) · [CLI isolation](#cli-isolation-test-results) ·
 [Stack Overflow trade dress](#stack-overflow-trade-dress) · [USWDS](#uswds) · [open questions](#open-questions)

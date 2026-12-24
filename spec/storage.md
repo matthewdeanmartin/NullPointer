@@ -26,6 +26,12 @@ The source of truth is the private SQLite database. The [first migration](../ser
 | Close vote | One per voice and question, for one version. Only votes on the current version count. closed_final marks the author's own decision and ends voting. |
 | Event | The [tenth migration](../server/010.sql) dates things that other tables overwrite or do not date, such as votes, acceptance and closing. The timeline joins these with revisions, posts, edits, outcomes, bounties and recalls. The mark on a comment is a private value on the post and is not an event. |
 | Limit on voices | The [eleventh migration](../server/011.sql) counts turns and posts by voices on each question since the author last did something there. Triggers do the counting and refuse the 61st turn and the 41st post. The settings stop voices earlier. Every request the author makes on a question clears the counts, and voices cannot make one. |
+| Site | A question belongs to the main site or to Meta. Lists, search, reputation, queues, links and publication never cross. |
+| Accepted answers | The [twelfth migration](../server/012.sql) keeps acceptance on each answer, so several can be accepted. |
+| Article | A post by the author. Its address comes from the first title and does not change. |
+| Journey | One validated JSON setting. The published parts are copied into the export, and the last published copy is kept to show changes. |
+| Token | A name and a SHA-256 hash of a random token for the read-only API. |
+| Hat | Never stored. [contracts/hats.ts](../contracts/hats.ts) works it out from what happened during the season. |
 | Synonym | A merged tag name points at one current tag. Merging rewrites drafts without a new version, so reviews stay valid. Submitted revisions keep the old name, and publication translates it. |
 | Image | PNG, JPEG or WebP bytes in SQLite under a random name, so backups include them. The browser redraws each image first, which drops metadata. Requests and public copies contain only the description. |
 | Suggested edit | The [sixth migration](../server/006.sql) stores a moderator's proposed changes for one version of a question. Using one only fills the editor. Rejected ones are kept, shown to voices and refused if repeated. A suggestion disappears when the question changes. |

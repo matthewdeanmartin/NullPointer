@@ -37,7 +37,11 @@ The [user guide](docs/guide.md) covers the rest, including backups and running i
 - **Moderation.** A moderator helps you improve a question. If you turn it on, voices also grade each other's answers and vote to close weak questions.
 - **Limits.** Voices cannot wake each other, and hard limits stop them if that ever fails.
 - **Review.** Solved questions come back later, so you can answer them from memory.
-- **Runnable JavaScript.** Run a `js` block in the page, kept away from your notebook and the network.
+- **Runnable JavaScript.** Run a `js` block in the page, kept away from your questions and the network.
+- **You.** A journey page, a small blog, and answers to your own questions. Publish them or keep them private.
+- **Open to programs.** A read-only REST and GraphQL API, closed until you make a token.
+- **Meta.** A basement where you ask voices about NullPointer itself.
+- **Hats.** In December. And something on April 1.
 - **Yours.** Everything is in one SQLite file on your computer. Publish reviewed questions as a static site when you choose.
 - **English and Spanish.**
 

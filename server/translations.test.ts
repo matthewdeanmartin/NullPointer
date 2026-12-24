@@ -2,6 +2,7 @@ import { expect, it } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
 import { es } from "../client/translations.ts";
 import { features } from "../client/features.ts";
+import { hats, voiceHats } from "../contracts/hats.ts";
 import { closeReasons, kinds } from "../contracts/index.ts";
 import { myBadges, voiceBadges } from "../contracts/reputation.ts";
 import { criteria, questionReasons } from "../contracts/review.ts";
@@ -31,6 +32,18 @@ it("has Spanish for everything the pages say", () => {
   for (const [name, how] of [...myBadges, ...voiceBadges])
     said.add(name).add(how);
   for (const s of Object.values(happenings)) said.add(s);
+  for (const h of [...hats, ...voiceHats]) said.add(h.name).add(h.how);
+  // Lists of words that a page goes through.
+  for (const [file, list] of [
+    ["glossary.ts", /^ {2}\[\n? *"([^"]+)",\s*"((?:[^"\\]|\\.)+)"/gm],
+    ["workspace.ts", /^ {4}\[?(?:"?\w*"?[:,] )"([^"]+)"\]?,$/gm],
+    ["journey.ts", /^ {2}\w+: "([^"]+)",$/gm],
+  ] as const)
+    for (const [, ...words] of readFileSync(
+      new URL(file, folder),
+      "utf8",
+    ).matchAll(list))
+      for (const w of words) if (w) said.add(w);
   for (const s of kinds) said.add(s);
   for (const s of closeReasons) said.add("close-" + s);
   for (const s of questionReasons) said.add("question-" + s);
@@ -39,7 +52,7 @@ it("has Spanish for everything the pages say", () => {
   const ignored = new Set([
     ...["", "close-", "question-", "rubric-", "409", "429", "demo", "saved"],
     ...["moderator", "reviewer", "closer", "grader", "practice"],
-    ...["configuration", "shutdown"],
+    ...["configuration", "shutdown", "np-journey"],
   ]);
   expect([...said].filter((s) => !(s in es) && !ignored.has(s))).toEqual([]);
 });

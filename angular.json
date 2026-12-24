@@ -15,7 +15,7 @@
             "browser": "client/main.ts",
             "index": "client/index.html",
             "tsConfig": "client/tsconfig.json",
-            "styles": ["client/styles.scss"],
+            "styles": ["client/styles.scss", "client/seasons.scss"],
             "stylePreprocessorOptions": {
               "includePaths": ["node_modules/@uswds/uswds/packages"]
             },

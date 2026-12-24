@@ -6,8 +6,15 @@
 - Feed: {{ "index.xml" | absURL }}
 
 Each question page has schema.org QAPage data and h-entry markup.
-
+{{ with site.GetPage "/about" }}
+- [About the author]({{ .Permalink }}){{ end }}
+{{ with where site.RegularPages "Section" "posts" }}
+## Posts
+{{ range . }}
+- [{{ replaceRE `[\[\]\n]` " " .Title }}]({{ .Permalink }})
+{{- end }}
+{{ end }}
 ## Questions
-{{ range site.RegularPages }}
+{{ range where site.RegularPages "Section" "questions" }}
 - [{{ replaceRE `[\[\]\n]` " " .Title }}]({{ .Permalink }}){{ with .Params.tags }}: {{ delimit . ", " }}{{ end }}
 {{- end }}

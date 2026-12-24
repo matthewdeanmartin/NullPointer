@@ -43,6 +43,7 @@ async function run() {
   const secure = port === 4317 && existsSync(cert) && existsSync(key);
   const { app } = await api(dir, port, {
     names: secure ? [siteName] : [],
+    offline: Boolean(process.env["NULLPOINTER_OFFLINE"]),
     restart: service ? () => void (process.exitCode = again) : undefined,
   });
   let server: Server | undefined;

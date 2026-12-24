@@ -30,6 +30,8 @@ import {
   type Profile,
   type CloseReason,
   type Following,
+  type Settings,
+  type Site,
   closeReasons,
   simulator,
   defaultModel,
@@ -57,6 +59,21 @@ import { markdown } from "./markdown";
 import { Moderation, SuggestedEdit } from "./moderation";
 import { Peers } from "./peers";
 import { Snippets } from "./snippets";
+import { Glossary } from "./glossary";
+import { Hats } from "./hats";
+import { JourneyPage } from "./journey";
+import { Programs } from "./programs";
+import {
+  HatPicture,
+  look,
+  looks,
+  now,
+  setLook,
+  Snow,
+  type Look,
+} from "./season";
+import { hats, voiceHats, type Hat, type HatRack } from "../contracts/hats.ts";
+import type { Extras } from "../contracts/journey.ts";
 import {
   detailKey,
   happenings,
@@ -86,12 +103,16 @@ const saved = {
   scroll: 0,
 };
 const titles: Record<string, string> = {
+  hats: "RoHATSu",
+  glossary: "Glossary",
   profile: "Your profile",
   inbox: "Inbox",
   publish: "Publish your site",
 };
 /** The browser announces the first page itself, but not a move inside the app. */
 let arrived = false;
+/** Meta remembers its own search and filters. */
+const basement = { ...saved };
 const control = (s = "") => new FormControl(s, { nonNullable: true });
 type Preview = {
   spec: RequestSpec;
@@ -110,7 +131,14 @@ type Tag = {
   total: number;
   week: number;
 };
-type Site = {
+type Rising = {
+  name: string;
+  url: string;
+  about: string;
+  stars: number;
+  tag: string;
+};
+type Rendered = {
   changes: Record<string, string>;
   digest: string;
 
@@ -132,7 +160,7 @@ type Site = {
     Editor,
     Help,
     Moderation,
-    Peers,
+    ...[Peers, Glossary, Hats, HatPicture, JourneyPage, Programs, Snow],
     Snippets,
     SuggestedEdit,
     SimilarQuestions,
@@ -176,7 +204,7 @@ export class Workspace {
   redact = redact;
   kinds = kinds;
   filters = filters;
-  search = saved;
+  search = this.route.snapshot.routeConfig?.path === "meta" ? basement : saved;
   pointers: string[] = [];
   labels: Tag[] = [];
   tagTerm = "";
@@ -195,7 +223,7 @@ export class Workspace {
   private skips(q: Summary) {
     const { term, tag } = this.search;
     return (
-      this.page === "" &&
+      ["", "meta"].includes(this.page) &&
       !term.trim() &&
       !tag &&
       !this.watches(q) &&
@@ -308,12 +336,34 @@ export class Workspace {
   note = "";
   outcomeFor = "";
   page = this.route.snapshot.routeConfig?.path || "";
+  /** Upstairs, or in the basement. */
+  get area(): Site {
+    return this.current()?.site ?? (this.page === "meta" ? "meta" : "main");
+  }
+  get home() {
+    return this.area === "meta" ? "/meta" : "/";
+  }
+  get sections(): [string, string][] {
+    if (this.area === "meta") return this.stairs;
+    // Hats get a place of their own while they last.
+    return now() === "hats"
+      ? [...this.nav.slice(0, -2), ["hats", "RoHATSu"], ...this.nav.slice(-2)]
+      : this.nav;
+  }
+  stairs: [string, string][] = [
+    ["meta", "The basement"],
+    ["glossary", "Glossary"],
+    ["help", "Help"],
+    ["", "Back upstairs"],
+  ];
   nav: [string, string][] = [
     ["", "Questions"],
     ["tags", "Tags"],
     ["saved", "Saved"],
     ["review", "Review"],
     ["users", "Voices"],
+    ["journey", "Journey"],
+    ["meta", "Meta"],
     ["help", "Help"],
   ];
   profiles: Profile[] = [simulator];
@@ -342,10 +392,56 @@ export class Workspace {
     author: string;
     created: string;
     title: string;
+    site?: Site;
   }[] = [];
+  /** The newest replies from this side of the stairs. */
+  get nearby() {
+    return this.inbox
+      .filter((i) => (i.site ?? "main") === this.area)
+      .slice(0, 3);
+  }
   read = 0;
   get unread() {
     return this.inbox.filter((i) => i.seq > this.read).length;
+  }
+  rack: HatRack = { mine: [], voices: {} };
+  worn = "";
+  now = now;
+  look = look;
+  looks = looks;
+  setLook = setLook;
+  lookNames: Record<Look, string> = {
+    auto: "By the calendar",
+    hats: "RoHATSu, with snow",
+    retro: "Windows 3.11",
+    off: "Never",
+  };
+  /** The hat to draw beside a name, while hats are in season. */
+  hatOf(bot: string | null): Hat | undefined {
+    if (now() !== "hats") return undefined;
+    if (!bot)
+      return hats.find(
+        (h) => h.name === this.worn && this.rack.mine.includes(h.name),
+      );
+    const own = this.rack.voices[bot] ?? [];
+    return voiceHats.findLast((h) => own.includes(h.name));
+  }
+  wear(hat: string) {
+    void this.work(async () => {
+      this.worn = (await api("settings", { hat })).hat;
+    });
+  }
+  risen: Rising[] = [];
+  risingOn = true;
+  metaSource?: boolean;
+  /** Two small switches that belong to a page and not to a component. */
+  flip(change: { rising?: boolean; metaSource?: boolean }) {
+    void this.work(async () => {
+      const s = await api<Settings>("settings", change);
+      this.risingOn = s.rising;
+      this.metaSource = s.metaSource;
+      this.risen = [];
+    });
   }
   /** Without a voice, this is the author's own. */
   reputationOf(bot: string | null) {
@@ -455,6 +551,8 @@ export class Workspace {
     this.reputation = data.reputation;
     this.tagged = data.tagged;
     this.voiceEarned = data.badges.voices;
+    this.rack = data.hats ?? this.rack;
+    this.worn = data.hat ?? "";
     this.mine = data.badges.mine;
     this.inbox = data.inbox;
     this.read = data.read;
@@ -517,15 +615,16 @@ export class Workspace {
   }
   async searchAll() {
     this.search.page = 0;
-    if (!this.page) {
+    if (["", "meta"].includes(this.page)) {
       this.reload();
       return;
     }
-    saved.term = this.search.term;
-    await this.router.navigate(["/"]);
+    const { area, home } = this;
+    (area === "meta" ? basement : saved).term = this.search.term;
+    await this.router.navigate([home]);
   }
   filterBy(tag = "", pointer = "") {
-    Object.assign(saved, {
+    Object.assign(this.area === "meta" ? basement : saved, {
       term: "",
       pointer,
       tag,
@@ -533,10 +632,10 @@ export class Workspace {
       page: 0,
       scroll: 0,
     });
-    void this.router.navigate(["/"], {
+    void this.router.navigate([this.home], {
       queryParams: tag ? { tag } : pointer ? { pointer } : {},
     });
-    if (!this.page) this.reload();
+    if (["", "meta"].includes(this.page)) this.reload();
   }
   changeBackend(provider: Profile["provider"]) {
     const base = this.profiles.find((p) => p.id === provider)!;
@@ -569,7 +668,7 @@ export class Workspace {
   slug = "";
 
   base = "";
-  site?: Site;
+  site?: Rendered;
   file = "";
   withdraw = false;
   busy = signal(false);
@@ -582,7 +681,7 @@ export class Workspace {
   private abort = new AbortController();
   constructor() {
     document.documentElement.lang = this.lang;
-    if (!this.page)
+    if (["", "meta"].includes(this.page))
       this.route.queryParamMap.pipe(takeUntilDestroyed()).subscribe((p) => {
         this.search.tag = p.get("tag") || "";
         if (this.search.tag) {
@@ -628,6 +727,11 @@ export class Workspace {
             })
             .catch(() => {});
         if (this.page === "publish") await this.loadSite();
+        if (["settings", "meta"].includes(this.page)) {
+          const s = await api<Settings>("settings");
+          this.risingOn = s.rising;
+          this.metaSource = s.metaSource;
+        }
         if (this.page === "saved") {
           this.search = {
             ...saved,
@@ -702,7 +806,7 @@ export class Workspace {
   @HostListener("window:beforeunload", ["$event"]) protect(
     event: BeforeUnloadEvent,
   ) {
-    if (this.dirty()) event.preventDefault();
+    if (this.dirty() || this.text["self"]?.trim()) event.preventDefault();
   }
   @HostListener("document:drop", ["$event"]) block(event: DragEvent) {
     event.preventDefault();
@@ -761,7 +865,17 @@ export class Workspace {
         encodeURIComponent(this.search.term) +
         "&literal=" +
         Number(this.search.literal);
-    const data = await api("archive" + query);
+    const data = await api(
+      "archive" + query + (query ? "&" : "?") + "site=" + this.area,
+    );
+    document.documentElement.classList.toggle("meta", this.area === "meta");
+    if (this.area === "main" && !this.risen.length)
+      void api<Rising[]>("rising")
+        .then((r) => {
+          this.risen = r;
+          this.cd.markForCheck();
+        })
+        .catch(() => {});
     if (n !== this.searchId) return;
     this.items = data.items;
     this.labels = data.tags;
@@ -818,7 +932,9 @@ export class Workspace {
       : list;
   }
   showDeleted() {
-    Object.assign(saved, { tag: "", pointer: "", filter: "all", page: 0 });
+    Object.assign(this.search, {
+      ...{ tag: "", pointer: "", filter: "all", page: 0 },
+    });
     this.search.term = "is:deleted";
     this.search.literal = false;
     this.reload();
@@ -890,7 +1006,7 @@ export class Workspace {
       (({ worked: 8, partial: 1, failed: -8 })[
         q.outcomes.find((o) => o.answer === p.id)?.result ?? ""
       ] ?? 0) +
-      (q.accepted === p.id ? 4 : 0) +
+      (p.accepted ? 4 : 0) +
       p.vote * 2 -
       (p.closed ? 100 : 0);
     return list.sort((a, b) => rank(b) - rank(a));
@@ -1257,14 +1373,31 @@ export class Workspace {
         return;
       }
       this.edit = false;
+      await this.postOwn();
       this.focus("heading");
       this.cd.markForCheck();
     }
   }
+  /** Answering your own question while asking it, as on a blog. */
+  selfAnswer = false;
+  private async postOwn() {
+    const body = this.text["self"]?.trim();
+    if (!this.selfAnswer || !body) return;
+    const { version } = this.current()!;
+    this.setThread(
+      await api(this.path("action"), {
+        ...{ action: "post", type: "answer", parent: null, body, version },
+      }),
+    );
+    this.text["self"] = "";
+    this.selfAnswer = false;
+  }
   async create(source?: string) {
     if (!(await this.flush())) return;
     await this.work(async () => {
-      const item = await api("new", { key: crypto.randomUUID(), source });
+      const item = await api("new", {
+        ...{ key: crypto.randomUUID(), source, site: this.area },
+      });
       await this.router.navigate(["/q", item.id]);
     });
   }
@@ -1390,11 +1523,40 @@ export class Workspace {
       await this.refresh();
     });
   }
+  offered: Extras = {};
+  include = {
+    ...{ about: false, stops: false, seeking: false },
+    articles: [] as string[],
+  };
+  get posts_() {
+    return Object.entries(this.offered.articles ?? {});
+  }
+  /** Only what is ticked. Nothing at all when nothing is. */
+  get extras(): Extras | undefined {
+    const { offered: o, include } = this;
+    const chosen = this.posts_.filter(([slug]) =>
+      include.articles.includes(slug),
+    );
+    const parts: Extras = {
+      ...(include.about ? { about: o.about } : {}),
+      ...(include.stops ? { stops: o.stops } : {}),
+      ...(include.seeking ? { seeking: o.seeking } : {}),
+      ...(chosen.length ? { articles: Object.fromEntries(chosen) } : {}),
+    };
+    return Object.keys(parts).length ? parts : undefined;
+  }
   async loadSite() {
     const data = await api("site");
     this.copies = data.copies;
     this.base = data.base;
     this.source = data.source;
+    this.offered = data.offered ?? {};
+    const before: Extras = data.published ?? {};
+    this.include = {
+      ...{ about: !!before.about, stops: !!before.stops },
+      seeking: before.seeking !== undefined,
+      articles: Object.keys(before.articles ?? {}),
+    };
     this.slug = this.slugs[0] || "";
     this.site = undefined;
   }
@@ -1405,6 +1567,7 @@ export class Workspace {
         source: this.source,
         withdraw: this.withdraw,
         copies: this.withdraw ? {} : this.copies,
+        ...(this.withdraw ? {} : { extras: this.extras }),
         approval: approve ? this.site?.digest : undefined,
       };
       this.rendering.set(true);

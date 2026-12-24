@@ -21,7 +21,9 @@ import {
   type QuestionReason,
 } from "../contracts/review.ts";
 import { parseQuery } from "../contracts/query.ts";
+import { manual, readSource, searchSource, sourceFiles } from "./manual.ts";
 import type { Store } from "./store.ts";
+import { tryJs } from "./try.ts";
 
 /** The site as a voice sees it: what a member can read and do, and no more. */
 export interface Visit {
@@ -45,6 +47,11 @@ export interface Visit {
   review?: string[];
   /** A closer has voted. */
   decided?: boolean;
+  /** Asked in Meta, which is about NullPointer itself. */
+  meta?: boolean;
+  /** The author lets voices in Meta read NullPointer's source. */
+  source?: boolean;
+  tries?: number;
 }
 export class ToolError extends Error {}
 const limit = { calls: 40, posts: 6 };
@@ -65,8 +72,7 @@ function thread(
   { blind, stuck, role }: Partial<Visit> = {},
 ) {
   const question = latest(s, q);
-  const { posts, outcomes, links, accepted, main, runs, peers, ...rest } =
-    s.thread(q);
+  const { posts, outcomes, links, main, runs, peers, ...rest } = s.thread(q);
   // Graders of answers see neither names nor each other's opinions.
   const impartial = role === "reviewer";
   const reviews = new Set(
@@ -126,7 +132,7 @@ function thread(
         by: member(p),
         at: p.created,
         text: withoutImages(p.body),
-        accepted: (!impartial && accepted === p.id) || undefined,
+        accepted: (!impartial && !!p.accepted) || undefined,
         closed: p.closed
           ? { reason: closing[p.closed], note: p.closed_note || undefined }
           : undefined,
@@ -271,10 +277,10 @@ export const tools = {
   search_questions: tool(
     'Search the asker\'s earlier questions. Plain words, "exact text", [tag], is:verified and -word all work.',
     z.strictObject({ query: z.string().trim().min(1).max(500) }),
-    (s, _, { query }) => {
+    (s, v, { query }) => {
       if (parseQuery(query).is.includes("deleted")) return [];
       return s
-        .list(query, false)
+        .list(query, false, s.get(v.q).site)
         .filter((r) => s.one("SELECT 1 FROM revisions WHERE q=? LIMIT 1", r.id))
         .slice(0, 10)
         .map((r) => {
@@ -293,7 +299,12 @@ export const tools = {
   read_question: tool(
     "Read another question in full, with its comments and answers.",
     z.strictObject({ id }),
-    (s, v, input) => thread(s, input.id, v.who.id, input.id === v.q ? v : {}),
+    (s, v, input) => {
+      const other = s.one("SELECT site FROM questions WHERE id=?", input.id);
+      if (other && other["site"] !== s.get(v.q).site)
+        throw new ToolError("There is no posted question with this id.");
+      return thread(s, input.id, v.who.id, input.id === v.q ? v : {});
+    },
   ),
   read_profile: tool(
     "See the asker's profile: what they say about themselves, their skills, their GitHub and Stack Overflow history, and what they ask about.",
@@ -306,11 +317,61 @@ export const tools = {
         github: github ?? undefined,
         stack_overflow: stackoverflow ?? undefined,
         ...s.one(
-          "SELECT count(*) questions,coalesce(sum(verified),0) verified FROM summaries WHERE deleted IS NULL AND id IN (SELECT q FROM revisions)",
+          "SELECT count(*) questions,coalesce(sum(verified),0) verified FROM summaries WHERE deleted IS NULL AND site='main' AND id IN (SELECT q FROM revisions)",
         ),
         tags: s.all(
-          "SELECT tag,count(*) questions FROM labels WHERE q IN (SELECT id FROM questions WHERE deleted IS NULL AND id IN (SELECT q FROM revisions)) GROUP BY tag ORDER BY 2 DESC,1 LIMIT 20",
+          "SELECT tag,count(*) questions FROM labels WHERE q IN (SELECT id FROM questions WHERE deleted IS NULL AND site='main' AND id IN (SELECT q FROM revisions)) GROUP BY tag ORDER BY 2 DESC,1 LIMIT 20",
         ),
+      };
+    },
+  ),
+  try_js: tool(
+    "Run plain JavaScript in a sandbox and see what console.log prints. It has no page, files, network, modules or Node.js, and stops after one second. Use it to check an example before you post it. At most five times.",
+    z.strictObject({ code: z.string().min(1).max(20_000) }),
+    (_, v, { code }) => {
+      v.tries = (v.tries ?? 0) + 1;
+      if (v.tries > 5) throw new ToolError("You tried enough. Post or stop.");
+      return tryJs(code);
+    },
+    false,
+    ...(["member", "reviewer"] as const),
+  ),
+  read_manual: tool(
+    "Read NullPointer's own guide. Without a section it lists the names of all sections.",
+    z.strictObject({ section: z.string().max(200).optional() }),
+    (_, __, { section }) => {
+      if (!section) return manual().map((m) => m.name);
+      const found = manual().find(
+        (m) => m.name.toLowerCase() === section.toLowerCase(),
+      );
+      if (!found) throw new ToolError("No such section. List them first.");
+      return found;
+    },
+  ),
+  list_source: tool(
+    "List the files of NullPointer's source code.",
+    z.strictObject({}),
+    () => [...sourceFiles()],
+  ),
+  search_source: tool(
+    "Find text in NullPointer's source code. Gives at most 40 lines.",
+    z.strictObject({ text: z.string().trim().min(2).max(200) }),
+    (_, __, { text }) => searchSource(text),
+  ),
+  read_source: tool(
+    "Read one file of NullPointer's source code, 400 lines at a time.",
+    z.strictObject({
+      path: z.string().max(300),
+      from: z.int().min(1).default(1),
+    }),
+    (_, __, { path, from }) => {
+      const text = readSource(path);
+      if (text === undefined)
+        throw new ToolError("There is no source file with this name.");
+      const lines = text.split("\n");
+      return {
+        ...{ path, from, lines: lines.length },
+        text: lines.slice(from - 1, from + 399).join("\n"),
       };
     },
   ),
@@ -413,6 +474,8 @@ export const tools = {
       if (reason === "duplicate") {
         if (!main) throw new ToolError("Give the id of the earlier question.");
         latest(s, main);
+        if (s.get(main).site !== s.get(v.q).site)
+          throw new ToolError("There is no posted question with this id.");
         if ((s.get(main).duplicate ?? main) === v.q)
           throw new ToolError("That question is a duplicate of this one.");
       }
@@ -553,11 +616,23 @@ export const tools = {
   ),
 };
 export type ToolName = keyof typeof tools;
+/** Tools that exist only in Meta. */
+const about: Partial<Record<ToolName, "meta" | "source">> = {
+  read_manual: "meta",
+  list_source: "source",
+  search_source: "source",
+  read_source: "source",
+};
+type Where = Pick<Visit, "meta" | "source">;
+const here = (name: string, where: Where) => {
+  const need = about[name as ToolName];
+  return !need || !!where[need];
+};
 const allowed = (role: Role, t: { only: Role[] }) =>
   !t.only.length || t.only.includes(role);
-export const catalog = (role: Role) =>
+export const catalog = (role: Role, where: Where = {}) =>
   Object.entries(tools)
-    .filter(([, t]) => allowed(role, t))
+    .filter(([name, t]) => allowed(role, t) && here(name, where))
     .map(([name, t]) => ({
       name,
       description: t.description,
@@ -576,7 +651,8 @@ export function use(s: Store, v: Visit, name: string, input: unknown) {
     if (v.calls.length >= limit.calls)
       throw new ToolError("Too many steps in one turn. Stop here.");
     const t = Object.hasOwn(tools, name) && tools[name as ToolName];
-    if (!t || !allowed(v.role, t)) throw new ToolError("No such tool.");
+    if (!t || !allowed(v.role, t) || !here(name, v))
+      throw new ToolError("No such tool.");
     s.live(v.q);
     output = JSON.stringify(
       (t.run as (s: Store, v: Visit, i: unknown) => unknown)(
@@ -614,7 +690,7 @@ export function mcp(s: Store, v: Visit, message: any) {
     case "ping":
       return reply({});
     case "tools/list":
-      return reply({ tools: catalog(v.role) });
+      return reply({ tools: catalog(v.role, v) });
     case "tools/call": {
       const { output, failed } = use(
         s,

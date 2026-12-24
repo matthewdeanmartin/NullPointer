@@ -52,7 +52,7 @@ parser.renderer.rules["link_open"] = (tokens, i, opts, _, self) => {
   if (question.test(href)) token.attrSet("href", pageAddress(href));
   return self.renderToken(tokens, i, opts);
 };
-// Images saved in this notebook are shown. A remote one would tell its server
+// Images saved in this NullPointer are shown. A remote one would tell its server
 // that you opened the page, so only its description appears.
 parser.renderer.rules["image"] = (tokens, i) => {
   const token = tokens[i]!;

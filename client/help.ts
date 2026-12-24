@@ -12,6 +12,10 @@ import { translate } from "./translations";
   imports: [RouterLink],
   template: `
     <h1>{{ t("Help") }}</h1>
+    <p>
+      <a routerLink="/glossary">{{ t("Glossary: what the words mean") }}</a> ·
+      <a routerLink="/meta">{{ t("Ask a voice about NullPointer") }}</a>
+    </p>
     <div class="grid help">
       <div>
         <h2 id="features">{{ t("Find a feature") }}</h2>

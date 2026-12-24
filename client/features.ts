@@ -9,6 +9,76 @@ export interface Feature {
 }
 export const features: [group: string, items: Feature[]][] = [
   [
+    "Off until you turn it on",
+    [
+      {
+        name: "Voices review each other",
+        how: "Gain: a second opinion on each answer. Cost: one turn per reviewer.",
+        ...{ path: "/settings", fragment: "peer" },
+      },
+      {
+        name: "Claude and Codex review by themselves",
+        how: "Gain: no button to press. Cost: turns from your plan while you are away.",
+        ...{ path: "/settings", fragment: "peer" },
+      },
+      {
+        name: "Votes to close questions",
+        how: "Gain: pressure to write better questions. Cost: a turn per voter for each new question.",
+        ...{ path: "/settings", fragment: "closing" },
+      },
+      {
+        name: "A check of every new question",
+        how: "Gain: suggestions before anyone answers. Cost: one turn per question.",
+        ...{ path: "/settings", fragment: "moderation" },
+      },
+      {
+        name: "Access for programs",
+        how: "Gain: scripts can search what you know, through REST or GraphQL. Cost: whoever has the token can read it.",
+        ...{ path: "/settings", fragment: "programs" },
+      },
+      {
+        name: "Source code in Meta",
+        how: "Gain: voices explain how NullPointer really works. Cost: longer turns.",
+        path: "/meta",
+      },
+      {
+        name: "Your journey on your site",
+        how: "Gain: people find out who you are. Cost: it is public.",
+        path: "/publish",
+      },
+    ],
+  ],
+  [
+    "New things to try",
+    [
+      {
+        name: "Tell your story",
+        how: "Journey holds who you are, where you have been and your own posts.",
+        ...{ path: "/journey", isNew: true },
+      },
+      {
+        name: "Answer your own question",
+        how: "Open the answer box while you ask, and post both at once.",
+        ...{ path: "/", isNew: true },
+      },
+      {
+        name: "Accept more than one answer",
+        how: "Accept every answer that you would choose again.",
+        isNew: true,
+      },
+      {
+        name: "Ask about NullPointer",
+        how: "Meta is the basement, where voices know the guide.",
+        ...{ path: "/meta", isNew: true },
+      },
+      {
+        name: "Earn hats",
+        how: "RoHATSu runs from December 8 to January 6.",
+        ...{ path: "/hats", isNew: true },
+      },
+    ],
+  ],
+  [
     "Set up",
     [
       {
@@ -122,7 +192,7 @@ export const features: [group: string, items: Feature[]][] = [
       },
       {
         name: "Run JavaScript",
-        how: "Mark a code block as js and it gets a Run button. The code is kept away from your notebook and the network.",
+        how: "Mark a code block as js and it gets a Run button. The code is kept away from your questions and the network.",
         isNew: true,
       },
       {

@@ -8,17 +8,13 @@ import {
   type Role,
 } from "../contracts/index.ts";
 import { locate, RunError, runTurn } from "./cli.ts";
-import { closer, grader, member, moderator, reviewer } from "./prompts.ts";
+import { brief, full } from "./prompts.ts";
 import { keywords } from "../contracts/query.ts";
-import {
-  cliPath,
-  explain,
-  failure,
-  openRouterHeaders,
-  validModel,
-} from "./provider.ts";
+import { cliPath, failure, validModel } from "./provider.ts";
 import { check, type Store } from "./store.ts";
-import { catalog, mcp, use, type Visit } from "./tools.ts";
+import { cloned } from "./manual.ts";
+import { stepwise, walk } from "./steps.ts";
+import { mcp, use, type Visit } from "./tools.ts";
 
 export type Reason =
   | "asked"
@@ -142,100 +138,10 @@ async function practice(s: Store, { visit, signal }: Turn) {
     });
   return { cost: 0 };
 }
-/** OpenRouter and Ollama have no tool client of their own, so this is one. */
-async function chat(s: Store, t: Turn) {
-  const { who, visit, signal } = t;
-  const local = who.provider === "ollama";
-  const messages: any[] = [
-    { role: "system", content: t.system },
-    { role: "user", content: t.opening },
-  ];
-  const usage = { prompt_tokens: 0, completion_tokens: 0, cost: 0, calls: 0 };
-  let reminded = false;
-  while (usage.calls < 12) {
-    const response = await fetch(
-      local
-        ? "http://127.0.0.1:11434/api/chat"
-        : "https://openrouter.ai/api/v1/chat/completions",
-      {
-        method: "POST",
-        redirect: "error",
-        signal,
-        headers: local
-          ? { "content-type": "application/json" }
-          : await openRouterHeaders(),
-        body: JSON.stringify({
-          model: who.model,
-          messages,
-          tools: catalog(visit.role).map(
-            ({ name, description, inputSchema }) => ({
-              type: "function",
-              function: { name, description, parameters: inputSchema },
-            }),
-          ),
-          ...(local
-            ? { stream: false }
-            : {
-                max_tokens: 8000,
-                ...(who.effort ? { reasoning: { effort: who.effort } } : {}),
-                provider: {
-                  ...(who.route
-                    ? { only: [who.route], allow_fallbacks: false }
-                    : {}),
-                  require_parameters: true,
-                },
-              }),
-        }),
-      },
-    );
-    if (!response.ok)
-      throw new RunError(
-        local && response.status === 400
-          ? "This model cannot use the site's tools. Choose one that supports tools."
-          : explain(response.status),
-      );
-    const json = await response.json();
-    const message = local ? json.message : json.choices?.[0]?.message;
-    if (!message) throw new RunError("The provider sent an empty reply.");
-    usage.calls++;
-    usage.prompt_tokens +=
-      json.usage?.prompt_tokens ?? json.prompt_eval_count ?? 0;
-    usage.completion_tokens +=
-      json.usage?.completion_tokens ?? json.eval_count ?? 0;
-    usage.cost += json.usage?.cost ?? 0;
-    messages.push(message);
-    for (const call of message.tool_calls ?? []) {
-      let input = call.function.arguments;
-      if (typeof input === "string")
-        try {
-          input = JSON.parse(input || "{}");
-        } catch {
-          // Left as text, which the tool rejects with a readable reason.
-        }
-      const { output } = use(s, visit, call.function.name, input);
-      messages.push({
-        role: "tool",
-        content: output,
-        ...(local
-          ? { tool_name: call.function.name }
-          : { tool_call_id: call.id }),
-      });
-    }
-    if (message.tool_calls?.length) continue;
-    if (acted(visit) || reminded || !unseen(message.content ?? "")) break;
-    // Small models often write the reply as plain text, where nobody sees it.
-    reminded = true;
-    messages.push({
-      role: "user",
-      content: lost(visit.role, message.content),
-    });
-  }
-  return usage;
-}
 export const take: Taker = async (s, t, site) => {
   const { who } = t;
   if (who.provider === "practice") return practice(s, t);
-  if (!isCli(who.provider)) return chat(s, t);
+  if (!isCli(who.provider)) return walk(s, t);
   const path = locate(who.provider, cliPath(s, who.provider));
   if (!path) throw new RunError("The installed app was not found.");
   const url = (await site()) + "/mcp";
@@ -315,7 +221,9 @@ export function turns(
   }
   function closers(q: string) {
     const { on, voices } = s.closing();
-    if (on && !s.live(q).closed_final) background(q, voices, "close", "closer");
+    const { closed_final, site } = s.live(q);
+    if (on && !closed_final && site === "main")
+      background(q, voices, "close", "closer");
   }
   /** A configured voice, with another model for one turn if asked. */
   function voice(id: string, boost?: Extra["boost"]) {
@@ -398,13 +306,15 @@ export function turns(
       ...{ q, who, role, run: key, calls: [], posts: [] },
       ...{ blind: extra.blind, attempt: extra.attempt, stuck: !!bounty },
       review,
+      meta: question.site === "meta",
+      source: question.site === "meta" && s.source() && cloned(),
     };
     visits.set(token, visit);
-    const system = { member, moderator, grader, reviewer, closer }[role](
-      s,
-      who.card,
-    );
-    const opening = `You are ${who.name}. You were called to the question "${question.title}". ${reasons[reason]}${extra.blind ? " Several members are answering separately. You cannot see their answers, so give your own best one." : ""}${bounty && role === "member" ? ` The question is stuck, so there is a bounty of ${bounty} reputation on it. The thread shows every answer that was tried or closed, with earlier versions. Work out why each one failed, and do not offer the same idea again.` : ""}${question.closed && role === "member" ? " The question is closed, so it takes comments but no answers." : ""}${review ? ` Grade these answers: ${review.join(", ")}.` : ""} Start with read_thread. Reply with ${posting[role]}: nothing else you write is seen.${extra.attempt ? "\n\nTheir attempt:\n\n" + extra.attempt : ""}`;
+    const simple = stepwise(who.provider);
+    const system = simple
+      ? brief(s, role, who.card, visit.meta)
+      : full(s, role, who.card, visit);
+    const opening = `You are ${who.name}. You were called to the question "${question.title}". ${reasons[reason]}${extra.blind ? " Several members are answering separately. You cannot see their answers, so give your own best one." : ""}${bounty && role === "member" ? ` The question is stuck, so there is a bounty of ${bounty} reputation on it. The thread shows every answer that was tried or closed, with earlier versions. Work out why each one failed, and do not offer the same idea again.` : ""}${question.closed && role === "member" ? " The question is closed, so it takes comments but no answers." : ""}${review ? ` Grade these answers: ${review.join(", ")}.` : ""}${simple ? "" : ` Start with read_thread. Reply with ${posting[role]}: nothing else you write is seen.`}${extra.attempt ? "\n\nTheir attempt:\n\n" + extra.attempt : ""}`;
     const finish = (state: string, usage: unknown, error: string | null) => {
       if (!s.db.isOpen) return;
       const { calls, posts } = visit;

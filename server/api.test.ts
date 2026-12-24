@@ -155,7 +155,7 @@ describe("local API", () => {
         body: "Example code",
       })
     ).posts[0].id;
-    await post("action", { action: "accept", answer: a });
+    await post("action", { action: "accept", answer: a, value: true });
     await post("action", {
       action: "outcome",
       answer: a,
@@ -169,7 +169,7 @@ describe("local API", () => {
     restored.tx(() => restored.index());
     expect(restored.list("unique", false)[0]).toMatchObject({
       id: q,
-      accepted: a,
+      accepted: 1,
       verified: 1,
       hit: a,
     });

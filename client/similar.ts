@@ -1,6 +1,6 @@
 import { Component, effect, input, output, signal } from "@angular/core";
 import { RouterLink } from "@angular/router";
-import type { Similar } from "../contracts/index.ts";
+import type { Similar, Site } from "../contracts/index.ts";
 import { api } from "./api";
 import { translate } from "./translations";
 
@@ -54,6 +54,7 @@ import { translate } from "./translations";
 export class SimilarQuestions {
   text = input("");
   except = input("");
+  area = input<Site>("main");
   lang = input("en");
   linked = input<string[]>([]);
   /** Only choose the question that a posted one repeats. */
@@ -73,7 +74,11 @@ export class SimilarQuestions {
       const abort = new AbortController();
       const timer = setTimeout(
         () =>
-          void api<Similar[]>("similar", { text, except }, abort.signal)
+          void api<Similar[]>(
+            "similar",
+            { text, except, site: this.area() },
+            abort.signal,
+          )
             .then((list) => this.found.set(list))
             // Suggestions are optional. Never interrupt writing for them.
             .catch(() => {}),

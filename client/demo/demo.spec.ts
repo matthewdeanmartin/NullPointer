@@ -124,7 +124,7 @@ describe("demo archive", () => {
     // It loses the upvote and the 5 for having partly worked.
     expect((await api("account")).reputation.ines).toBe(before - 15);
     await expect(
-      act("tofu-crisp", { action: "accept", answer: id }),
+      act("tofu-crisp", { action: "accept", answer: id, value: true }),
     ).rejects.toThrow("409");
     await act("tofu-crisp", { action: "duplicate", target: "slow-dedupe" });
     expect((await api("q/slow-dedupe")).repeats).toBe(1);

@@ -31,6 +31,7 @@ void bootstrapApplication(Root, {
           "inbox",
           "profile",
           "help",
+          ...["journey", "meta", "glossary", "hats"],
           "q/:id",
         ].map((path) => ({
           path,

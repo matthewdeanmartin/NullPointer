@@ -154,14 +154,16 @@ describe("delete and restore", () => {
     const { s } = ctx;
     const q = add({ title: "Which?" }, "UNIQUEWORD");
     const post = s.thread(q).posts[0]!.id;
-    await send(`q/${q}/action`, { action: "accept", answer: post });
+    await send(`q/${q}/action`, {
+      ...{ action: "accept", answer: post, value: true },
+    });
     await send(`q/${q}/action`, {
       ...{ action: "outcome", answer: post, result: "worked" },
       ...{ environment: "", note: "" },
     });
     expect(s.get(q).verified).toBe(1);
     await send(`q/${q}/delete`, { post });
-    expect(s.get(q)).toMatchObject({ accepted: null, verified: 0, count: 0 });
+    expect(s.get(q)).toMatchObject({ accepted: 0, verified: 0, count: 0 });
     expect(await find("uniqueword")).toEqual([]);
     await send(
       `q/${q}/action`,

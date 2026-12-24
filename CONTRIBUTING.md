@@ -20,6 +20,8 @@ The Makefile only calls the scripts in `package.json`, so `npm run` works as wel
 - `npm test` runs SQLite/Fastify and Angular Vitest suites, and fails if coverage of the server falls below the floor in `vitest.config.ts`. `server/rules.test.ts` tries made-up input against rules that must always hold. No test uses a real model, network or saved key. Use `npx playwright install chromium` and `npm run e2e` after building. CI covers Windows and Linux with synthetic data.
 - Workflows name exact action versions, and `.github/workflows/actions.lock` records the commit behind each one. After changing an action, run `gh actions-lock --no-interactive`. CI checks the lockfile and runs zizmor when workflow files change. `theme-pages.yml` is copied into other repositories, so it pins full commits itself. Update those by hand, because Dependabot does not read that file.
 - `npm run bench` generates 1,000 and 10,000 synthetic questions in temporary directories. Search data loads on the first search. Large sites still download the whole index on search.
+- `server/open.ts` is the API for other programs. Its replies are stable, so add fields and never rename them. The pages use `/api`, which may change at any time.
+- Tests set `NULLPOINTER_OFFLINE`, so nothing asks GitHub. To see April in December, use **Settings → Fun**.
 - Limits on voices have their own tests in `server/peers.test.ts`. They break the other protections on purpose. Keep them passing, and keep the triggers in `server/011.sql`.
 
 ## Where things are

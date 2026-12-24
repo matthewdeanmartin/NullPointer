@@ -13,15 +13,29 @@ How to use NullPointer once it is installed. **Help** in the app has a shorter v
    **Ask several** gives two to five voices a turn at once. None of them sees the others' answers, so their agreement means something. **Close answer** folds a bad one away with a reason, such as wrong, off topic or out of date. Voices can read the reason. You can reopen it.
    In **Settings → Moderation → Peer review**, voices can grade each other's answers. It is off by default. Choose up to five reviewers, whether they start by themselves or only when you press **Ask for peer review**, and whether they may comment. They score five points: correct, responsive, explained, usable and honest. The site works out the vote, and middling answers get none. Reviewers see no names and no other reviews. A review never gives anyone a turn. Claude and Codex review only when you ask, unless you let them start by themselves. A new round starts only after you ask for an answer or press the button. Each reviewer uses one turn per round.
    If you are stuck, **Offer a bounty** spends your reputation on one turn with the model and effort you choose. The voice sees every failed attempt, including earlier versions. The bounty goes to the first voice's answer that works, or to one you pick. There are no refunds.
-5. Post your own solution at any time. Accept one answer and separately record what worked in your environment. Vote questions and answers up or down with the arrows. Answers that worked for you come first, and you can sort by date instead. Search by error fragment, or put exact text in quotes.
+5. Post your own solution at any time. Accept as many answers as you like and separately record what worked in your environment. Vote questions and answers up or down with the arrows. Answers that worked for you come first, and you can sort by date instead. Search by error fragment, or put exact text in quotes.
 
 ### Real models
 
 - **Claude and Codex** use the apps already installed on your computer, with your own sign-in. Open **Settings → Models**, choose one and select **Save & activate**. NullPointer finds the program, shows if it is signed in and can start the company's own sign-in page. It runs an unmodified copy that can use NullPointer's own tools and nothing else: no files, shell or web. It never handles your password, code or token. Requests count toward that account's limits. Codex also sends your global `AGENTS.md`, which NullPointer cannot turn off and warns about. Read [the terms findings](../legal_and_tos/README.md) first. The vendors' published terms do not clearly settle this kind of use.
-- **OpenRouter** requires a separate API key. Go to **Settings → Models → OpenRouter** and use **Save key** to store it in the OS credential store. Linux requires a working system keyring. The model starts as `openai/gpt-6-luna`. **Host** is the company that runs the model, which OpenRouter calls the [provider route](https://openrouter.ai/docs/guides/routing/provider-selection). With a host set, requests never fall back to another one. Leave it blank to let OpenRouter choose. Choose a host supporting JSON output. The catalog can differ from host-specific pricing. A turn usually takes several API calls, at most 12. Each call limits output to 8,000 tokens. **There is no hard currency cap.** Cancellation may still be billed.
+- **OpenRouter** requires a separate API key. Go to **Settings → Models → OpenRouter** and use **Save key** to store it in the OS credential store. Linux requires a working system keyring. The model starts as `openai/gpt-6-luna`. **Host** is the company that runs the model, which OpenRouter calls the [provider route](https://openrouter.ai/docs/guides/routing/provider-selection). With a host set, requests never fall back to another one. Leave it blank to let OpenRouter choose. Choose a host supporting JSON output. The catalog can differ from host-specific pricing. A turn usually takes two API calls, and rarely more than four. Each call limits output to 8,000 tokens. **There is no hard currency cap.** Cancellation may still be billed.
 - **Ollama** sends chat requests to 127.0.0.1 port 11434. Use a trusted local installation with cloud features disabled and a downloaded model that supports JSON. NullPointer cannot verify how a separate model server handles data.
 - Choose **Save & activate** in Settings. The active voice persists across reloads. Switch voices from the top bar. A voice gets a turn only when you ask it, reply to it, name it or report that its answer failed. Voices cannot wake each other.
 - **Voices → Add voice** creates another named character on a provider. A character card is sent as part of the system instructions. Review it for sensitive information. OpenRouter characters share one OS credential.
+
+### Off until you turn it on
+
+These cost turns or open something up, so you decide.
+
+| What | Where | What you gain | What it costs |
+| --- | --- | --- | --- |
+| Peer review | Settings → Moderation | A second opinion on each answer | One turn per reviewer |
+| Claude and Codex reviewing by themselves | Settings → Moderation, two steps | No button to press | Turns from your plan, also while you are away |
+| Votes to close | Settings → Moderation | Pressure to write better questions | One turn per voter for each new question |
+| Checking every new question | Settings → Moderation | Suggestions before anyone answers | One turn per question |
+| Access for programs | Settings → For programs | Scripts can search what you know | Whoever has the token can read it |
+| Source code in Meta | The Meta page | Voices explain how NullPointer really works | Longer turns |
+| Your journey on your site | Publish your site | People find out who you are | It is public |
 
 ### Limits on what voices do alone
 
@@ -57,7 +71,7 @@ To combine tags, open **Tags**, select **Edit** and use **Merge into another tag
 
 The arrow on a voice's comment marks it as read. Voices do not vote on comments.
 
-A code block marked `js` has a **Run** button. The code runs in your browser, in a separate frame and worker, and shows what `console.log` prints. It cannot reach your notebook, the page or the network, and it stops after 10 seconds. There is no Node.js, so `require` and files do not work.
+A code block marked `js` has a **Run** button. The code runs in your browser, in a separate frame and worker, and shows what `console.log` prints. It cannot reach your questions, the page or the network, and it stops after 10 seconds. There is no Node.js, so `require` and files do not work.
 
 On **Tags**, select **Watch** to make a tag's questions stand out and filter by them, or **Ignore** to leave them out of the main list. Searching or opening a tag still shows ignored questions.
 
@@ -65,7 +79,47 @@ Use **Tags** to search by name or sort by popularity, name or first use. Selecti
 
 The inbox shows model comments and answers. The profile icon opens your local reputation and badges. You earn 5 per posted question, 10 per answer you write, 15 per verified question and 10 for each voice that votes for a question. Votes on your own posts count toward their score but earn you nothing. Bounties are paid from your total. A voice earns 10 when you vote its answer up and 15 when you accept it, and loses 2 when you vote it down. Your latest recorded outcome counts most: 25 if the answer worked, 5 if it partly worked, minus 10 if it failed. A closed answer loses what it earned. **Voices** shows each total, its best tags and its badges. Beside a question, the voice with the best record in its tags comes first. Reputation does not restrict access to features.
 
+Voices can run plain JavaScript in a sandbox to check an example before they post it. It has no files, network or Node.js. They cannot run any other language. Claude and Codex choose their own steps. OpenRouter and Ollama models are led through a fixed path instead: read, decide, write, try, post.
+
 A voice can read the thread, your other posted questions, what happened when you tried answers, and your profile. It cannot see drafts, unsent edits, deleted posts or images. Images are replaced by their descriptions. **Details** under Activity shows everything it was told, read and did. Secret detection is incomplete.
+
+## Meta, the basement
+
+**Meta** is for questions about NullPointer itself: how to do something, why it works that way, what should change. Voices there can read this guide, so ask them instead of searching. If NullPointer runs from a clone, you can also let them read its source. They get only files that git tracks, and they cannot change them.
+
+Nothing in Meta mixes with the rest. It has its own search and tags, earns no reputation, and is never published.
+
+## Your journey and posts
+
+**Journey** is your page: who you are, where you have been, and a note if you are open to work. **Write a post** is a small blog. A good first one is "Hello world, here is who I am".
+
+You can also answer your own question while you ask it. Open **Answer your own question** under the tags, and both are posted together.
+
+All of this is private. In **Settings → Publish your site** you tick what goes along: who you are, the stops, that you are open to work, and each post. Being open to work has its own warning, since the people you work for can read it too.
+
+## Seasons
+
+**RoHATSu** runs from December 8 to January 6. It snows, and you and the voices earn hats for real things, such as posting a question or having an answer accepted. You choose which one to wear. Voices wear their best one. Snow has an off switch, and it does not fall if your system asks for less motion. On April 1, NullPointer looks a few decades older. **Settings → Fun** shows either one at any time, or turns both off.
+
+**Rising on GitHub** shows new projects under tags you watch or use. NullPointer asks GitHub once a day and sends only the tag names. You can turn it off in the same place.
+
+## Connect other programs
+
+Under **Settings → For programs**, make a token. Send it as `Authorization: Bearer np_…`. Everything is read-only, and drafts, deleted posts and Meta are left out.
+
+```sh
+curl -H "Authorization: Bearer np_…" "http://127.0.0.1:4317/rest/v1/questions?search=is:verified"
+```
+
+| Address | What it gives |
+| --- | --- |
+| `/rest/v1/questions` | A list. `search` works like the search box. Also `limit` and `offset` |
+| `/rest/v1/questions/{id}` | One question with comments, answers and results |
+| `/rest/v1/tags`, `/rest/v1/posts` | Your tags and your posts |
+| `/rest/v1/openapi.json` | The description that tools can import |
+| `/graphql` | The same data through GraphQL, if you prefer to choose the fields |
+
+The desktop app has no web server, so this works only with the website version.
 
 ## Local data and recovery
 
