@@ -13,7 +13,8 @@ let saving: Promise<unknown> = Promise.resolve();
  * False means it was refused, and the page shows what is really in effect.
  */
 export function save(change: Partial<Settings>): Promise<boolean> {
-  settings.update((now) => ({ ...now!, ...change }));
+  // Not every page has loaded them, and half a copy would mislead the others.
+  settings.update((now) => now && { ...now, ...change });
   const done = saving.then(async () => {
     try {
       await api("settings", change);

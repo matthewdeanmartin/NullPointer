@@ -270,8 +270,16 @@ test("watch and ignore tags, and see the timeline", async ({ page }) => {
   await accessible(page);
   await page.keyboard.press("Escape");
   await page.goto("/tags");
+  // Right after each other. Leaving the page before both are saved would stop
+  // the second one.
+  const saved = page.waitForResponse(
+    (r) =>
+      r.url().endsWith("/api/settings") &&
+      !!r.request().postData()?.includes("cobol-skip"),
+  );
   await page.getByRole("button", { name: "Watch css-watch" }).click();
   await page.getByRole("button", { name: "Ignore cobol-skip" }).click();
+  await saved;
   await expect(
     page.getByRole("button", { name: "Ignore cobol-skip" }),
   ).toHaveAttribute("aria-pressed", "true");

@@ -261,9 +261,10 @@ describe("the list and the thread", () => {
       ...{ count: 0, score: 0, updated: "", created: "", viewed: null },
       ...s,
     }) as unknown as Summary;
-  async function workspace() {
+  async function workspace(more: Record<string, unknown> = {}) {
     const following = { watched: ["css"], ignored: ["git"] };
-    serve({
+    const sent = serve({
+      ...more,
       account: {
         ...{ profiles: [simulator], answering: ["practice"], inbox: [] },
         ...{ stats: {}, reputation: {}, tagged: {} },
@@ -277,8 +278,27 @@ describe("the list and the thread", () => {
     await vi.waitFor(() => {
       expect(shown.it.loaded()).toBe(true);
     });
-    return shown.it;
+    return Object.assign(shown.it, { sent });
   }
+  it("keeps a watched tag when another is ignored right after", async () => {
+    let following = { watched: ["css"], ignored: ["git"] };
+    const w = await workspace({
+      settings: async (body?: { following: typeof following }) => {
+        // Slow enough that the second click comes before the first answer.
+        await new Promise((done) => setTimeout(done, 30));
+        if (body) ({ following } = body);
+        return { following };
+      },
+    });
+    w.followTag("sql", "watched");
+    w.followTag("cobol", "ignored");
+    const both = { watched: ["css", "sql"], ignored: ["git", "cobol"] };
+    await vi.waitFor(() => {
+      expect(w.sent.filter(([path]) => path === "settings")).toHaveLength(2);
+      expect(following).toEqual(both);
+    });
+    expect(w.following).toEqual(both);
+  });
   it("hides ignored tags from the plain list only", async () => {
     const w = await workspace();
     w.items = [

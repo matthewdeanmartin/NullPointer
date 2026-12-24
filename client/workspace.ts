@@ -68,7 +68,11 @@ import { Hats } from "./hats";
 import { JourneyPage } from "./journey";
 import { Programs } from "./programs";
 import { Roles } from "./roles";
-import { load as loadSettings, settings } from "./settings";
+import {
+  load as loadSettings,
+  save as saveSettings,
+  settings,
+} from "./settings";
 import { look, looks, now, setLook, Snow, type Look } from "./season";
 import { hats, voiceHats, type Hat, type HatRack } from "../contracts/hats.ts";
 import type { Extras } from "../contracts/journey.ts";
@@ -231,16 +235,21 @@ export class Workspace {
   get ignoredCount() {
     return this.items.filter((q) => this.skips(q)).length;
   }
+  /** Changed here at once, so a quick second click builds on the first. */
   followTag(tag: string, how: keyof Following) {
+    const on = this.following[how].includes(tag);
+    const without = (list: string[]) => list.filter((t) => t !== tag);
+    const following = {
+      watched: without(this.following.watched),
+      ignored: without(this.following.ignored),
+    };
+    if (!on) following[how].push(tag);
+    this.following = following;
     void this.work(async () => {
-      const on = this.following[how].includes(tag);
-      const without = (list: string[]) => list.filter((t) => t !== tag);
-      const following = {
-        watched: without(this.following.watched),
-        ignored: without(this.following.ignored),
-      };
-      if (!on) following[how].push(tag);
-      this.following = (await api("settings", { following })).following;
+      if (await saveSettings({ following })) return;
+      // Refused, so show what is really in effect.
+      this.following = settings()?.following ?? this.following;
+      throw Error("following");
     });
   }
   timeline: Happening[] = [];
