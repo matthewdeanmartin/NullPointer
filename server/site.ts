@@ -23,6 +23,8 @@ import { extras, inOrder, type Extras } from "../contracts/journey.ts";
 import { fingerprint } from "./provider.ts";
 import { type Store, check } from "./store.ts";
 
+/** Exact, so a preview looks the same everywhere. */
+export const hugoVersion = "0.172.3";
 export function buildSite(
   pages: Record<string, Copy>,
   base: string,
@@ -33,7 +35,7 @@ export function buildSite(
   try {
     check(
       execFileSync("hugo", ["version"], { encoding: "utf8" }).includes(
-        "v0.172.3-",
+        `v${hugoVersion}-`,
       ),
     );
     cpSync(new URL("../theme/", import.meta.url), folder, { recursive: true });

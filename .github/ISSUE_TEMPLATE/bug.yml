@@ -1,0 +1,27 @@
+name: Something is wrong
+description: It does not install, start, answer or behave
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        The quickest way is inside NullPointer: **Help → Doctor → Report a problem**.
+        It fills in this form and shows you everything first. This page is public,
+        so leave out your questions, keys and anything private.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what you got. A screenshot helps.
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: The doctor's report
+      description: >-
+        From **Copy the report**, or in a terminal in the NullPointer folder:
+        `npm run doctor -- --report`. It has versions and settings, and no questions or keys.
+      render: text
+    validations:
+      required: false

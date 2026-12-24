@@ -131,6 +131,13 @@ it("reads replies and reports failures without raw output", () => {
   expect(() =>
     readOutput("codex", { code: 1, out: "", err: "401 SECRET_SENTINEL" }),
   ).toThrow("Sign in to the installed app again.");
+  // Its help goes on to mention limits and models, which is not the reason.
+  expect(() =>
+    readOutput("codex", {
+      ...{ code: 2, out: "" },
+      err: "error: unexpected argument '--no-subagents' found\n  --model  --rate-limit",
+    }),
+  ).toThrow("too old");
   expect(parseReply('```json\n{"b":2}\n```')).toEqual({ b: 2 });
   expect(parseReply('Here: {"b":"x {y}\n\\"z\\""} Done')).toEqual({
     b: 'x {y}\n"z"',

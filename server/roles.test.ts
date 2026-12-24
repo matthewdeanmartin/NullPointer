@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { api } from "./api.ts";
 import { store } from "./store.ts";
 import { moderatorOf } from "../contracts/roles.ts";
-import type { Provider } from "../contracts/index.ts";
+import { blank, type Provider } from "../contracts/index.ts";
 
 let dir: string;
 let ctx: Awaited<ReturnType<typeof api>>;
@@ -35,30 +35,54 @@ const voice = (id: string, provider: Provider, model = "m") => ({
   ...{ id, provider, model },
 });
 
-it("keeps a plan's app away from moderating unless chosen or alone", () => {
+it("has a moderator only when someone was chosen and is set up", () => {
   const all = [
-    voice("practice", "practice"),
     voice("codex", "codex"),
     voice("luna", "openrouter"),
     voice("ollama", "ollama", ""),
   ];
-  const who = (chosen: string, answering: string[]) =>
-    moderatorOf(all, chosen, answering)?.id;
-  expect(who("", ["codex", "luna"])).toBe("luna");
-  expect(who("", ["codex"])).toBe("codex");
-  // It does not have to answer to be chosen.
-  expect(who("luna", ["codex"])).toBe("luna");
-  // Not set up, or gone.
-  expect(who("ollama", ["codex", "luna"])).toBe("luna");
-  // OpenRouter may have no key, so it is not picked out of nowhere.
-  expect(who("", [])).toBe("practice");
+  expect(moderatorOf(all, "luna")?.id).toBe("luna");
+  for (const chosen of ["", "ollama", "gone"])
+    expect(moderatorOf(all, chosen)).toBeUndefined();
 });
-it("starts with the simulator, and nobody at all is allowed", async () => {
-  expect(await send("account")).toMatchObject({
-    ...{ answering: ["practice"], moderator: "practice" },
+it("starts with nobody, and says no when there is no moderator", async () => {
+  const account = await send("account");
+  expect(account).toMatchObject({ answering: [], moderator: "" });
+  expect(account.profiles.map((p: { id: string }) => p.id)).not.toContain(
+    "practice",
+  );
+  const q = "00000000-0000-4000-8000-000000000001";
+  ctx.s.tx(() => {
+    ctx.s.create(q, { ...blank, pointer: "P", title: "Why?" });
+    ctx.s.snapshot(q, 1);
   });
-  await send("settings", { answering: [] });
-  expect((await send("account")).answering).toEqual([]);
+  await send(`q/${q}/moderate`, {}, 409);
+});
+it("keeps test mode and real voices apart, and remembers the choice", async () => {
+  const claude = { ...voice("claude", "claude", "sonnet"), name: "Claude" };
+  const rest = { route: "", card: "", effort: "", answers: true };
+  await send("profile", { ...claude, ...rest });
+  await send("settings", { moderation: { voice: "claude", auto: false } });
+  await send("settings", { testing: true });
+  const during = await send("account");
+  expect(during).toMatchObject({
+    ...{ answering: ["practice"], moderator: "practice", testing: true },
+  });
+  expect(during.profiles.map((p: { name: string }) => p.name)).toEqual([
+    "Socrates",
+  ]);
+  const q = "00000000-0000-4000-8000-000000000002";
+  ctx.s.tx(() => {
+    ctx.s.create(q, { ...blank, pointer: "P", title: "Why?" });
+    ctx.s.snapshot(q, 1);
+  });
+  // Not even when named directly.
+  await send(`q/${q}/turn`, { who: "claude" }, 400);
+  await send("settings", { testing: false });
+  expect(await send("account")).toMatchObject({
+    ...{ answering: ["claude"], moderator: "claude", testing: false },
+  });
+  await send(`q/${q}/turn`, { who: "practice" }, 400);
 });
 const png = Buffer.from("89504e470d0a1a0a0000000d49484452", "hex");
 it("copies a picture once, checks it, and drops the old one", async () => {

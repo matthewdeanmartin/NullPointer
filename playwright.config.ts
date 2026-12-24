@@ -7,6 +7,7 @@ const port = process.env["E2E_PORT"] ?? "4397";
 const baseURL = "http://127.0.0.1:" + port;
 export default defineConfig({
   testDir: "e2e",
+  globalSetup: "./e2e/setup.ts",
   // Every test shares one profile, including its active model.
   workers: 1,
   use: {

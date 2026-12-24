@@ -53,7 +53,7 @@ Do not open NullPointer to the internet, and do not point a proxy or a tunnel at
 icacls "$HOME\.nullpointer"
 ```
 
-You should see your account, `SYSTEM` and `Administrators`. To remove everyone else, close NullPointer and run:
+**Help → Doctor** checks this too, under **Who can read it**. You should see your account, `SYSTEM` and `Administrators`. To remove everyone else, close NullPointer and run:
 
 ```powershell
 icacls "$HOME\.nullpointer" /inheritance:r /grant:r "${env:USERNAME}:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F"

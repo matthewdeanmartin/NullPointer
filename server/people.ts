@@ -51,7 +51,8 @@ export const words = (html: string) =>
     .replace(/&(?:#(\d+)|#x([\da-f]+)|(\w+));/gi, (all, dec, hex, name) => {
       const code = dec ? Number(dec) : hex ? parseInt(hex, 16) : 0;
       if (code > 0 && code <= 0x10ffff) return String.fromCodePoint(code);
-      return entities[String(name).toLowerCase()] ?? all;
+      const known = String(name).toLowerCase();
+      return Object.hasOwn(entities, known) ? entities[known]! : all;
     })
     .replace(/\n{3,}/g, "\n\n")
     .trim();
@@ -129,9 +130,49 @@ async function stackoverflow(id: string): Promise<StackOverflow> {
     fetched: today(),
   };
 }
+/**
+ * Your own profile page can have an address without the number that the API
+ * needs, and Stack Exchange has another number for the same person.
+ */
+async function numberFor(text: string) {
+  const api = "https://api.stackexchange.com/2.3/users";
+  const network =
+    /^(?:https?:\/\/)?stackexchange\.com\/users\/(\d{1,10})\b/i.exec(
+      text.trim(),
+    )?.[1];
+  if (network) {
+    const { items } = await read(`${api}/${network}/associated?pagesize=100`);
+    const found = (items ?? []).find(
+      (i: any) => i.site_url === "https://stackoverflow.com",
+    );
+    if (!found) throw new LookupError("No such profile.");
+    return String(found.user_id);
+  }
+  const slug =
+    /^(?:https?:\/\/)?(?:www\.)?stackoverflow\.com\/users\/([a-z][a-z\d-]{0,80})\/?(?:[?#].*)?$/i
+      .exec(text.trim())?.[1]
+      ?.toLowerCase();
+  if (!slug) return undefined;
+  const { items } = await read(
+    `${api}?site=stackoverflow&pagesize=100&sort=reputation&order=desc&inname=${encodeURIComponent(slug.replaceAll("-", " "))}`,
+  );
+  const same = (items ?? []).filter((i: any) =>
+    String(i.link)
+      .toLowerCase()
+      .endsWith("/" + slug),
+  );
+  // Several people can share a name, and a guess could import a stranger.
+  if (same.length !== 1)
+    throw new LookupError(
+      "That address has no number, and the name alone does not say who you are. On your Stack Overflow profile, search the site for user:me. The number that appears is yours.",
+    );
+  return String(same[0].user_id);
+}
 /** Reads public pages only. No sign-in, and nothing is saved here. */
 export async function lookUp(source: Source, who: string) {
-  const name = account(source, who);
+  const name =
+    account(source, who) ??
+    (source === "stackoverflow" ? await numberFor(who) : undefined);
   if (!name)
     throw new LookupError(
       source === "github"

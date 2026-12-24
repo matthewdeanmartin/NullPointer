@@ -67,7 +67,8 @@ export function format(
     };
   }
   // The rest work on whole lines.
-  const first = text.lastIndexOf("\n", from - 1) + 1;
+  // Looking back from the start would find a line break at the start itself.
+  const first = from ? text.lastIndexOf("\n", from - 1) + 1 : 0;
   const next = text.indexOf("\n", to);
   const last = next < 0 ? text.length : next;
   const lines = text.slice(first, last).split("\n");

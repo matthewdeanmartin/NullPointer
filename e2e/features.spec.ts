@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { accessible } from "./accessible.ts";
+import { withVoices } from "./setup.ts";
 
 async function ask(page: Page, title: string, body = "", tags = "") {
   await page.goto("/");
@@ -70,8 +71,8 @@ test("format, highlight, preview and add an image", async ({ page }) => {
   await page.keyboard.type("a red dot");
   await expect(image).toHaveAttribute("alt", "a red dot");
   await accessible(page);
-  await page.getByRole("button", { name: "Post and ask Practice" }).click();
-  await expect(page.getByText("Practice answer.")).toBeVisible();
+  await page.getByRole("button", { name: "Post and ask Socrates" }).click();
+  await expect(page.locator(".comments .event").first()).toBeVisible();
   await page.getByRole("button", { name: "Details" }).first().click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("[Image not included: a red dot]");
@@ -256,7 +257,10 @@ test("watch and ignore tags, and see the timeline", async ({ page }) => {
   await post(page);
   await ask(page, "Why is my loop slow in COBOL?", "", "cobol-skip");
   await post(page);
-  await page.getByRole("button", { name: "Ask Practice" }).click();
+  await page
+    .locator(".helper")
+    .getByRole("button", { name: "Ask Socrates" })
+    .click();
   const comment = page.locator(".comments .event").first();
   const read = comment.getByRole("button", { name: /^Vote up/ });
   await read.click();
@@ -265,7 +269,7 @@ test("watch and ignore tags, and see the timeline", async ({ page }) => {
   const dialog = page.getByRole("dialog");
   await expect(dialog.locator("article")).toHaveCount(2);
   await expect(dialog.locator("article").first()).toContainText(
-    "Practice · Commented",
+    "Socrates · Commented",
   );
   await accessible(page);
   await page.keyboard.press("Escape");
@@ -324,14 +328,16 @@ test("delete permanently", async ({ page }) => {
   await page.goto(url);
   await expect(page.getByRole("alert")).toBeVisible();
 });
-test("find a feature from Help and follow it", async ({ page }) => {
-  await page.goto("/help");
-  await page.getByRole("searchbox", { name: "Find a feature" }).fill("codex");
-  await page.getByRole("link", { name: "Connect Codex" }).click();
-  await expect(page).toHaveURL(/model=codex/);
-  await expect(
-    page.getByRole("button", { name: "Codex", exact: true }),
-  ).toHaveAttribute("aria-pressed", "true");
+test("find a feature from Help and follow it", async ({ page, baseURL }) => {
+  await withVoices(baseURL!, async () => {
+    await page.goto("/help");
+    await page.getByRole("searchbox", { name: "Find a feature" }).fill("codex");
+    await page.getByRole("link", { name: "Connect Codex" }).click();
+    await expect(page).toHaveURL(/model=codex/);
+    await expect(
+      page.getByRole("button", { name: "Codex", exact: true }),
+    ).toHaveAttribute("aria-pressed", "true");
+  });
   await page.getByRole("link", { name: /^Profile/ }).click();
   // Made to be read, so there is nothing to type in until asked.
   await expect(page.locator("main input, main textarea")).toHaveCount(0);
@@ -425,8 +431,8 @@ test("show a picture, and see new replies from anywhere", async ({ page }) => {
   await expect(image).toHaveCount(0);
   // A reply that is on screen is read. Marked as unread, it stays that way.
   await ask(page, "Why is the tray empty?");
-  await page.getByRole("button", { name: "Post and ask Practice" }).click();
-  await expect(page.getByText("Practice answer.")).toBeVisible();
+  await page.getByRole("button", { name: "Post and ask Socrates" }).click();
+  await expect(page.locator(".comments .event").first()).toBeVisible();
   const tray = page.getByRole("region", { name: "Newest replies" });
   await page.getByRole("button", { name: /^Inbox/ }).click();
   const line = tray.locator("np-message").first();
@@ -492,7 +498,7 @@ test("a moderator asks, then suggests an edit that the author finishes", async (
   await expect(page.locator("article").first()).toContainText("40 s");
   // Now it passes, so the moderator votes for it. The author can vote too.
   await page.getByRole("button", { name: "Check my question" }).click();
-  await expect(page.getByText(/voted up by\s+Practice/)).toBeVisible();
+  await expect(page.getByText(/voted up by\s+Socrates/)).toBeVisible();
   const votes = page.getByRole("group", { name: "Votes" }).first();
   await expect(votes).toContainText("1");
   await votes.getByRole("button", { name: "Vote up" }).click();

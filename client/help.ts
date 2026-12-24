@@ -14,7 +14,10 @@ import { translate } from "./translations";
     <h1>{{ t("Help") }}</h1>
     <p>
       <a routerLink="/glossary">{{ t("Glossary: what the words mean") }}</a> ·
-      <a routerLink="/meta">{{ t("Ask a voice about NullPointer") }}</a>
+      <a routerLink="/meta">{{ t("Ask a voice about NullPointer") }}</a> ·
+      <a routerLink="/doctor"
+        ><strong>{{ t("Something wrong? See the doctor") }}</strong></a
+      >
     </p>
     <div class="grid help">
       <div>
@@ -105,7 +108,7 @@ import { translate } from "./translations";
         <p>
           {{
             t(
-              "Practice and Ollama are free. OpenRouter charges your key, usually for several calls per turn. Claude and Codex count toward the plan or API account you signed in with. A voice gets a turn only when you ask, reply to it, name it or report that its answer failed."
+              "Ollama and test mode are free. OpenRouter charges your key, usually for several calls per turn. Claude and Codex count toward the plan or API account you signed in with. A voice gets a turn only when you ask, reply to it, name it or report that its answer failed."
             )
           }}
         </p>

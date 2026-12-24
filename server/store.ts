@@ -42,10 +42,17 @@ import {
   type Message,
   type Portrait,
 } from "../contracts/roles.ts";
-import { keywords, parseQuery, type State } from "../contracts/query.ts";
+import {
+  hasStart,
+  hasWord,
+  keywords,
+  parseQuery,
+  type State,
+} from "../contracts/query.ts";
 import {
   blank,
   draft,
+  simulator,
   type Summary,
   type Thread,
   type Draft,
@@ -98,9 +105,9 @@ export function store(dir: string) {
     return file;
   }
   const schema = row("pragma user_version").user_version;
-  check(schema <= 14);
+  check(schema <= 15);
   // One copy from before the upgrade, however many steps it takes.
-  if (schema && schema < 14) backup();
+  if (schema && schema < 15) backup();
   if (!schema) {
     if (row("select count(*) n from sqlite_master").n) backup();
     tx(() =>
@@ -179,6 +186,11 @@ export function store(dir: string) {
       db.exec(readFileSync(new URL("./014.sql", import.meta.url), "utf8")),
     );
   }
+  if (schema < 15) {
+    tx(() =>
+      db.exec(readFileSync(new URL("./015.sql", import.meta.url), "utf8")),
+    );
+  }
   const orm = drizzle(async (sql, params) => {
     const statement = db.prepare(sql);
     statement.setReturnArrays(true);
@@ -232,6 +244,8 @@ export function store(dir: string) {
     term: string,
     literal: boolean,
     site: Site = "main",
+    /** Only what was posted. Others must not learn about unsent edits. */
+    posted = false,
   ): Summary[] {
     const query = parseQuery(literal ? "" : term);
     if (literal && term) query.phrases.push(term);
@@ -250,6 +264,14 @@ export function store(dir: string) {
       ...[Number(!trash), site],
     )
       .map(summary)
+      .flatMap((r) => {
+        if (!posted || r.status !== "draft") return [r];
+        const sent = one(
+          "SELECT content FROM revisions WHERE q=? ORDER BY version DESC LIMIT 1",
+          r.id,
+        );
+        return sent ? [{ ...r, ...draft.parse(JSON.parse(sent.content)) }] : [];
+      })
       .filter(
         (r) =>
           tags.every((t) => r.tags.includes(t)) &&
@@ -261,20 +283,23 @@ export function store(dir: string) {
           (!query.answers ||
             compare[query.answers.op]?.(r.count, query.answers.n)),
       );
-    const { words, phrases, not } = query;
-    if (!words.length && !phrases.length && !not.length) return rows;
+    const { words, phrases, not, notWords } = query;
+    if (![words, phrases, not, notWords].some((l) => l.length)) return rows;
     const has = (r: Record<string, any>, text: string) =>
       [r.title, r.body, r.tags].some((s) =>
         String(s ?? "")
           .toLowerCase()
           .includes(text.toLowerCase()),
       );
+    const unwanted = (r: Record<string, any>) =>
+      not.some((p) => has(r, p)) ||
+      notWords.some((w) =>
+        [r.title, r.body, r.tags].some((s) => hasWord(String(s ?? ""), w)),
+      );
     if (trash)
       // Deleted questions are not indexed, so look at their own text.
       return rows.filter(
-        (r) =>
-          [...words, ...phrases].every((w) => has(r, w)) &&
-          !not.some((w) => has(r, w)),
+        (r) => [...words, ...phrases].every((w) => has(r, w)) && !unwanted(r),
       );
     let order: string[] | undefined;
     const hits = new Map<string, string | null>();
@@ -289,7 +314,7 @@ export function store(dir: string) {
         if (!hits.has(r.q)) hits.set(r.q, r.post);
       order = [...hits.keys()];
     }
-    if (phrases.length || not.length) {
+    if (phrases.length || not.length || notWords.length) {
       const docs = new Map<string, Record<string, any>[]>();
       for (const r of all("SELECT * FROM search ORDER BY title<>'' DESC"))
         docs.set(r.q, [...(docs.get(r.q) ?? []), r]);
@@ -298,10 +323,33 @@ export function store(dir: string) {
         const found = phrases.map((p) => parts.find((r) => has(r, p)));
         if (found.includes(undefined)) return false;
         if (found[0]) hits.set(q, found[0].post);
-        return !not.some((p) => parts.some((r) => has(r, p)));
+        return !parts.some(unwanted);
       });
     }
     const byId = new Map(rows.map((r) => [r.id, r]));
+    const changed = posted ? rows.filter((r) => r.status === "draft") : [];
+    if (changed.length) {
+      // The index holds what is being typed, so look at what was posted.
+      const matching = changed.filter((r) => {
+        const parts: Record<string, any>[] = [
+          { ...r, tags: r.tags.join(" ") },
+          ...all("SELECT * FROM search WHERE q=? AND post IS NOT NULL", r.id),
+        ];
+        const text = (p: Record<string, any>) =>
+          [p.title, p.body, p.tags].join(" ");
+        return (
+          (!words.length ||
+            parts.some((p) => words.every((w) => hasStart(text(p), w)))) &&
+          phrases.every((w) => parts.some((p) => has(p, w))) &&
+          !parts.some(unwanted)
+        );
+      });
+      const skip = new Set(changed.map((r) => r.id));
+      order = [
+        ...(order ?? []).filter((q) => !skip.has(q)),
+        ...matching.map((r) => r.id),
+      ];
+    }
     return order!
       .filter((q) => byId.has(q))
       .map((q) => ({ ...byId.get(q)!, hit: hits.get(q) ?? undefined }));
@@ -411,21 +459,28 @@ export function store(dir: string) {
     voice: setting("moderation.voice"),
     auto: setting("moderation.auto") === "1",
   });
-  /** Before there was a list, one active voice did everything. */
-  function answering(): string[] {
+  const testing = () => setting("testing") === "1";
+  /**
+   * Who is here. In test mode that is Socrates, a script, and otherwise it is
+   * everyone else, so a test never reaches a model and Socrates never answers
+   * a real question.
+   */
+  const voices = () =>
+    (all("SELECT * FROM profiles ORDER BY rowid") as Profile[]).filter(
+      (p) => (p.provider === "practice") === testing(),
+    );
+  const voice = (id: string) => voices().find((p) => p.id === id && p.model);
+  /** As saved. Before there was a list, one active voice did everything. */
+  function chosen(): string[] {
     const saved = setting("answering");
-    const ids: string[] = saved
+    return saved
       ? JSON.parse(saved)
       : [row("SELECT active FROM preferences")["active"]];
-    return ids.filter((id) =>
-      one("SELECT 1 FROM profiles WHERE id=? AND model<>''", id),
-    );
   }
-  const voices = () =>
-    all("SELECT * FROM profiles ORDER BY rowid") as Profile[];
-  /** There is always one, because Practice cannot be removed. */
+  const answering = () =>
+    testing() ? [simulator.id] : chosen().filter((id) => voice(id));
   const moderator = () =>
-    moderatorOf(voices(), moderation().voice, answering())!;
+    moderatorOf(voices(), testing() ? simulator.id : moderation().voice);
   /** The seed is made once, so the pattern stays the same. */
   function portrait(): Portrait {
     let seed = setting("portrait.seed");
@@ -611,17 +666,29 @@ export function store(dir: string) {
       "SELECT * FROM close_votes WHERE q=? AND version=(SELECT max(version) FROM revisions WHERE q=?) ORDER BY rowid",
       ...[q, q],
     );
-    const against = votes.filter((v) => v.reason);
-    if (closed && votes.length - against.length >= need) {
+    // The question that a duplicate points at can be deleted meanwhile, or
+    // have become a duplicate of this one. Such a vote no longer says anything.
+    const stands = (v: Record<string, any>) => {
+      if (v.reason !== "duplicate") return true;
+      const target = one(
+        "SELECT coalesce(duplicate,id) main FROM questions WHERE id=? AND deleted IS NULL",
+        v.target,
+      )?.main;
+      return (
+        !!target &&
+        target !== q &&
+        !!one("SELECT 1 FROM questions WHERE id=? AND deleted IS NULL", target)
+      );
+    };
+    const against = votes.filter((v) => v.reason && stands(v));
+    const inFavor = votes.filter((v) => !v.reason);
+    if (closed && inFavor.length >= need) {
       run(
         "UPDATE questions SET closed=NULL,closed_note='',redeemed=1 WHERE id=?",
         q,
       );
       log(q, "reopen", {
-        who: votes
-          .filter((v) => !v.reason)
-          .map((v) => v.author)
-          .join(", "),
+        who: inFavor.map((v) => v.author).join(", "),
       });
       if (closed === "duplicate") repeat(q, null);
     } else if (!closed && against.length >= need) {
@@ -1013,7 +1080,10 @@ export function store(dir: string) {
     person,
     moderation,
     answering,
+    chosen,
+    testing,
     voices,
+    voice,
     moderator,
     portrait,
     setPortrait,

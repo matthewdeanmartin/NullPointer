@@ -1,6 +1,6 @@
 [package]
 name = "nullpointer"
-# Builds take the real version from CHANGELOG.md. See desktop/build.ts.
+# "Prepare release" writes the version here. See changelogmanager.toml.
 version = "0.0.0"
 description = "A private question-and-answer site where AI models are members"
 license = "MIT"

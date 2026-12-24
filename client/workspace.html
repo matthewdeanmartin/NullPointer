@@ -88,6 +88,16 @@
       <button class="link" (click)="reset()">{{t('Start over')}}</button>
       <a class="button" href="../">{{t('Get NullPointer')}}</a>
     </div>
+    } @if(testing){
+    <div class="demoBar row">
+      <span class="grow"
+        >{{t('Test mode is on. Socrates, a script, plays every voice. No model
+        is asked.')}}</span
+      >
+      <button class="link" (click)="test(false)">
+        {{t('Turn off test mode')}}
+      </button>
+    </div>
     } @if(outdated()){
     <p class="warning" role="alert">
       {{t('NullPointer was updated, but an older copy is still running. Stop it
@@ -98,7 +108,9 @@
       >}
     </p>
     } @if(error()){
-    <p class="warning" role="alert" tabindex="-1" id="error">{{error()}}</p>
+    <p class="warning" role="alert" tabindex="-1" id="error">
+      {{error()}} <a routerLink="/doctor">{{t('Doctor')}}</a>
+    </p>
     } @if(notice()){
     <p class="success" role="status" tabindex="-1" id="notice">{{notice()}}</p>
     } @if(current();as q){
@@ -346,9 +358,12 @@
               {{tag}}</button
             >}
             <div class="grow"></div>
-            <button [disabled]="moderating" (click)="moderate()">
+            @if(moderatorId){<button
+              [disabled]="moderating"
+              (click)="moderate()"
+            >
               {{t(moderating?'Checking…':'Check my question')}}</button
-            ><button (click)="edit=true;focus('title')">{{t('Edit')}}</button
+            >}<button (click)="edit=true;focus('title')">{{t('Edit')}}</button
             ><button (click)="create(q.id)">{{t('Follow up')}}</button
             >@if(!q.duplicate){<button class="link" (click)="findRepeat()">
               {{t('Duplicate')}}</button
@@ -392,6 +407,41 @@
           <p>
             ↗ <a [routerLink]="['/q',link.id]">{{link.title||t('draft')}}</a>
           </p>
+          }
+          <div aria-live="polite">
+            @for(r of turnsHere;track r.key){ @if(r.state==='running'){
+            <p class="turn">
+              <np-avatar [bot]="r.persona!.id" [size]="26" />
+              {{r.persona!.name}} · {{t('Reading the thread…')}}
+            </p>
+            }@else if(r.state==='failed'||r.state==='interrupted'){
+            <div class="warning">
+              <b>{{r.persona!.name}}</b>: {{t(r.error||'The turn was
+              interrupted.')}}
+              <button class="link" (click)="retry(r)">
+                {{t('Ask again')}}
+              </button>
+              · <a routerLink="/doctor">{{t('Doctor')}}</a>
+            </div>
+            }}
+          </div>
+          @if(unasked){
+          <div class="warning row">
+            <span class="grow">{{t('Nobody has been asked yet.')}}</span>
+            @if(answerers.length){<button
+              class="primary"
+              (click)="ask(...answerers)"
+            >
+              {{t('Ask')}}
+              {{answerers.length===1?answerers[0]?.name:answerers.length+'
+              '+t('voices')}}</button
+            >}@else{<a
+              class="button primary"
+              routerLink="/settings"
+              fragment="roles"
+              >{{t('Choose who answers')}}</a
+            >}
+          </div>
           }
           <ng-container
             [ngTemplateOutlet]="comments"
@@ -823,7 +873,8 @@
       [worn]="worn"
       [voices]="profiles"
       (wear)="wear($event)"
-    />} @case('connect'){<np-connect [lang]="lang" />} @case('help'){<np-help
+    />} @case('connect'){<np-connect [lang]="lang" />}
+    @case('doctor'){<np-doctor [lang]="lang" />} @case('help'){<np-help
       [lang]="lang"
     />} @case('users'){
     <div class="row">
@@ -838,7 +889,12 @@
       included in each request you preview.')}}
     </p>
     <h2 id="roles">{{t('Who does what')}}</h2>
-    <np-roles [lang]="lang" [voices]="profiles" (changed)="recount()" />
+    <np-roles
+      [lang]="lang"
+      [voices]="profiles"
+      (changed)="recount()"
+      (setUp)="configure($event)"
+    />
     <h2>{{t('Everyone here')}}</h2>
     <div class="tiles">
       <article class="tile">
@@ -889,6 +945,7 @@
         </p>
         <div class="row">
           @for(job of jobs(p);track job){<span class="pill">{{t(job)}}</span>}
+          @if(p.model&&!demo){<np-trial [voice]="p" [lang]="lang" />}
           @if(p.provider!=='practice'){<button (click)="configure(p)">
             {{t(p.model?'Edit':'Set up')}}
           </button>
@@ -904,8 +961,16 @@
     <div class="grid">
       <div class="stack">
         <h2 id="roles">{{t('Who does what')}}</h2>
-        <np-roles [lang]="lang" [voices]="profiles" (changed)="recount()" />
+        <np-roles
+          [lang]="lang"
+          [voices]="profiles"
+          (changed)="recount()"
+          (setUp)="configure($event)"
+        />
         <h2 id="models">{{t('Models')}}</h2>
+        @if(testing){
+        <p>{{t('Turn off test mode to set up Claude, Codex and others.')}}</p>
+        }@else{
         <div class="segments">
           @for(p of builtIn;track p.id){<button
             (click)="configure(p)"
@@ -915,6 +980,7 @@
           >}
         </div>
         <ng-container [ngTemplateOutlet]="configuration" />
+        }
         <h2 id="moderation">{{t('Moderation')}}</h2>
         <np-moderation [lang]="lang" [voices]="profiles" />
         <np-peers [lang]="lang" [voices]="profiles" />
@@ -944,6 +1010,20 @@
           />
           {{t('Show rising GitHub projects for my tags')}}</label
         >
+        <h2 id="testing">{{t('Test mode')}}</h2>
+        <label
+          ><input
+            type="checkbox"
+            [checked]="testing"
+            (change)="test(!testing)"
+          />
+          {{t('Let Socrates play every voice')}}</label
+        >
+        <p>
+          {{t('For looking around. Socrates is a short script that mostly asks
+          questions back. It costs nothing, and your real voices are not asked
+          until you turn this off.')}}
+        </p>
         <h2 id="prompts">{{t('Prompts and rubrics')}}</h2>
         <p>
           {{t('Voices are told this before each turn, along with their character
@@ -1191,6 +1271,13 @@
     } } @default{
     <div class="grid">
       <div>
+        @if(welcome){<np-welcome
+          [lang]="lang"
+          [voices]="profiles"
+          (changed)="recount()"
+          (ask)="greeted();create()"
+          (leave)="greeted()"
+        />}
         <div class="row titlebar">
           <h1>
             {{t(page==='saved'?'Saved':page==='meta'?'The
@@ -1448,12 +1535,12 @@
       }
     </datalist>
     <ng-template #connect>
-      @if(pretending&&!demo){
+      @if(!answerers.length&&!demo&&!welcome){
       <section class="connect">
-        <h2>{{t('Get real answers')}}</h2>
+        <h2>{{t('Nobody answers yet')}}</h2>
         <p>
-          {{t('You are using the offline simulator. Connect an app you already
-          have.')}}
+          {{t('Choose who gets your questions. Claude and Codex work with the
+          app and sign-in you already have.')}}
         </p>
         <div class="row">
           <a

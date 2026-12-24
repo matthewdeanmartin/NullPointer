@@ -20,13 +20,15 @@ import {
   isCli,
   settings,
   imageTypes,
+  blank,
+  simulator,
   tagName,
   type CliName,
   type Hub,
-  type Profile,
   type RequestSpec,
   type Role,
   type Settings,
+  type Trial,
   sites,
 } from "../contracts/index.ts";
 import { parseQuery } from "../contracts/query.ts";
@@ -52,6 +54,7 @@ import {
 } from "./cli.ts";
 import { sources } from "../contracts/person.ts";
 import { LookupError, lookUp, picture } from "./people.ts";
+import { examine } from "./doctor.ts";
 import { defaults, prompts } from "./prompts.ts";
 import { article } from "../contracts/journey.ts";
 import {
@@ -318,8 +321,9 @@ export async function api(
     return {
       profiles: s.voices(),
       answering: s.answering(),
-      moderator: s.moderator().id,
+      moderator: s.moderator()?.id ?? "",
       portrait: s.portrait(),
+      testing: s.testing(),
       inbox: s.inbox(),
       stats,
       ...rest,
@@ -410,18 +414,60 @@ export async function api(
         p.effort,
       );
       if (answers === undefined) return;
-      const others = s.answering().filter((v) => v !== p.id);
-      setAnswering(
-        answers
-          ? // The simulator only fills in until there is someone real.
-            answeringSchema.parse([
-              ...others.filter((v) => v !== "practice"),
-              p.id,
-            ])
-          : others,
-      );
+      const others = s.chosen().filter((v) => v !== p.id && v !== simulator.id);
+      setAnswering(answers ? answeringSchema.parse([...others, p.id]) : others);
     });
     return account();
+  });
+  /**
+   * One small real turn, with the same tools as any other, on a question that
+   * is gone afterwards. A shorter way would not prove that a real one works.
+   */
+  app.post("/api/profile/test", async (req): Promise<Trial> => {
+    const { id: who } = z.strictObject({ id: profileId }).parse(req.body);
+    check(s.voice(who), 400);
+    const q = randomUUID();
+    s.tx(() => {
+      s.create(
+        q,
+        {
+          ...{ ...blank, pointer: "NullPointer", title: "Connection test" },
+          body: "This only checks that you can take part here. Please post one comment that says hello in one short sentence. Do not ask anything.",
+        },
+        "meta",
+      );
+      s.snapshot(q, 1);
+    });
+    const began = Date.now();
+    const newest = () => s.thread(q).runs[0]!;
+    try {
+      voices.start(q, who, "asked");
+      const { key } = newest();
+      while (newest().state === "running") {
+        if (Date.now() - began > 120_000) runs.active.get(key)?.abort();
+        await new Promise((done) => setTimeout(done, 150));
+        check(s.db.isOpen, 503);
+      }
+      const { state, error } = newest();
+      const said = s.thread(q).posts.find((p) => p.bot === who)?.body;
+      return {
+        ok: state === "done" && !!said,
+        seconds: Math.round((Date.now() - began) / 1000),
+        ...(said ? { said: said.slice(0, 300) } : {}),
+        ...(state === "done" && !said
+          ? { error: "It ended without posting anything." }
+          : error
+            ? { error }
+            : state === "cancelled"
+              ? { error: "No reply within two minutes." }
+              : {}),
+      };
+    } finally {
+      if (s.db.isOpen) {
+        s.tx(() => s.remove(q));
+        s.purge(q);
+      }
+    }
   });
   function preferences(): Settings {
     return {
@@ -435,6 +481,7 @@ export async function api(
       person: s.person(),
       answering: s.answering(),
       portrait: s.portrait(),
+      testing: s.testing(),
       moderation: s.moderation(),
       peer: s.peer(),
       closing: s.closing(),
@@ -467,6 +514,7 @@ export async function api(
         put("rising.off", input.rising ? "" : "1");
       if (input.limits) put("limits", JSON.stringify(input.limits));
       if (input.closing) put("closing", JSON.stringify(input.closing));
+      if (input.testing !== undefined) put("testing", input.testing ? "1" : "");
       if (input.answering) setAnswering(input.answering);
       if (input.portrait) {
         const { image } = input.portrait;
@@ -506,6 +554,20 @@ export async function api(
     others: others(),
     login: login.state(),
   }));
+  const started = Date.now();
+  let examining: ReturnType<typeof examine> | undefined;
+  // It starts several programs, so two at once share one answer.
+  app.get("/api/doctor", async (req) => {
+    const { online } = req.query as { online?: string };
+    if (examining && !online) return examining;
+    const now = examine({
+      ...{ dir, db: s.db, started, online: online === "1" },
+      ...(hub ? { hub: hub.state() } : {}),
+      ...(desktop ? { desktop } : {}),
+    }).finally(() => (examining = undefined));
+    if (!online) examining = now;
+    return now;
+  });
   app.get("/api/cli/login", async () => login.state());
   app.post("/api/cli/login", async (req) => {
     const input = z
@@ -530,8 +592,11 @@ export async function api(
   app.get("/api/key", async () => ({
     configured: Boolean(await (await keyring()).getPassword()),
   }));
-  const moderate = (q: string) =>
-    voices.start(q, s.moderator().id, "check", "moderator");
+  function moderate(q: string) {
+    const who = s.moderator();
+    check(who);
+    voices.start(q, who.id, "check", "moderator");
+  }
   app.post("/api/q/:id/moderate", async (req) => {
     const q = z.object({ id }).parse(req.params).id;
     moderate(q);
@@ -580,10 +645,12 @@ export async function api(
     // Once per question. A moderator who is about to answer it too can ask for
     // what it needs then, so it does not take two turns.
     const now = posted();
+    const moderator = s.moderator();
     if (
       now === 1 &&
       s.moderation().auto &&
-      !input.asking.includes(s.moderator().id)
+      moderator &&
+      !input.asking.includes(moderator.id)
     )
       moderate(q);
     // New questions get a vote. An edit gives a closed one another chance.
@@ -753,7 +820,7 @@ export async function api(
     const a = action.parse(req.body);
     // Work out who is being spoken to before the thread changes.
     const { posts } = s.thread(q);
-    const profiles = s.all("SELECT * FROM profiles") as Profile[];
+    const profiles = s.voices();
     const call: [string, Reason][] =
       a.action === "post" && a.type === "comment"
         ? wakes(a.body, a.parent, posts, profiles).map((p) => [

@@ -304,6 +304,7 @@ describe("votes to close", () => {
     expect(ctx.s.get(q).closed).toBe("opinion");
     await send(`q/${q}/action`, { action: "closeQuestion", reason: null });
     const before = taken.length;
+    await send("settings", { moderation: { voice: sam, auto: false } });
     await send(`q/${q}/moderate`, {});
     await settle();
     expect(taken.slice(before).map((t) => t.visit.role)).toEqual(["moderator"]);
@@ -440,7 +441,12 @@ describe("when everything else goes wrong", () => {
   });
 });
 it("limits background turns and loses none", async () => {
-  const voices = [pat, sam, kim, "practice"];
+  const extra = randomUUID();
+  ctx.s.run(
+    "INSERT INTO profiles VALUES(?,'Extra','claude','sonnet','','','')",
+    extra,
+  );
+  const voices = [pat, sam, kim, extra];
   await send("settings", { closing: { on: true, voices, votes: 4 } });
   let release = () => {};
   const gate = new Promise<void>((done) => (release = done));

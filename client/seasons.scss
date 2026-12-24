@@ -341,3 +341,8 @@ html.retro np-footer footer {
   color: #000;
   background: #c0c0c0;
 }
+// Every corner is square then, so the lights need another way to differ.
+html.retro .light.green,
+html.retro .light.yellow {
+  border-radius: 50% !important;
+}

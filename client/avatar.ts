@@ -142,7 +142,8 @@ export class Avatar {
   });
   face = computed(() => {
     const bot = this.bot();
-    return bot ? robot(bot) : null;
+    // Socrates looks the same in the demo and in test mode.
+    return bot ? robot(bot === "practice" ? "socrates" : bot) : null;
   });
   square = computed(() => pattern(mine().seed));
 }

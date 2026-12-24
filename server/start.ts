@@ -98,6 +98,7 @@ async function run() {
 /** A startup task has no window, so problems go to a file. */
 function report(e: unknown) {
   console.error(e instanceof InUse ? e.message : e);
+  console.error("To find out more, run: npm run doctor");
   if (service)
     appendFileSync(
       join(dir, "service.log"),

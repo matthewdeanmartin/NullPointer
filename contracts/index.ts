@@ -98,7 +98,7 @@ export const closeReasons = [
 export type CloseReason = (typeof closeReasons)[number];
 export type PromptName = (typeof promptNames)[number];
 /** Must match between page and server. Raise it with each change to the API. */
-export const apiVersion = 16;
+export const apiVersion = 18;
 export const efforts = ["", "low", "medium", "high"] as const;
 const path = z.string().trim().max(1000);
 const names = z.array(tagName).max(500);
@@ -109,6 +109,8 @@ export const settings = z.strictObject({
   /** Voices that all get a turn when the author posts and asks. */
   answering: answeringSchema.optional(),
   portrait: portrait.optional(),
+  /** Socrates, a script, plays every voice. Nothing is sent anywhere. */
+  testing: z.boolean().optional(),
   moderation: z
     .strictObject({ voice: z.string().max(60), auto: z.boolean() })
     .optional(),
@@ -141,7 +143,8 @@ export interface Settings {
   person: Person;
   answering: string[];
   portrait: Portrait;
-  /** An empty voice leaves the choice to moderatorOf. */
+  testing: boolean;
+  /** An empty voice means nobody. */
   moderation: { voice: string; auto: boolean };
   peer: PeerSettings;
   closing: ClosingSettings;
@@ -171,8 +174,8 @@ export type Profile = z.infer<typeof profile>;
 export const simulator: Profile = {
   id: "practice",
   provider: "practice",
-  name: "Practice",
-  model: "Simulator",
+  name: "Socrates",
+  model: "Test script",
   route: "",
   card: "",
   effort: "",
@@ -210,6 +213,14 @@ export interface Device {
   created: string;
   used: string | null;
 }
+/** What came of one small real turn. */
+export interface Trial {
+  ok: boolean;
+  seconds: number;
+  /** What the voice wrote. */
+  said?: string;
+  error?: string;
+}
 /** How other computers reach this one. */
 export interface Hub {
   url: string;
@@ -246,16 +257,29 @@ export const publication = z.strictObject({
 });
 export type Publication = z.infer<typeof publication>;
 export const imageTypes = ["image/png", "image/jpeg", "image/webp"] as const;
+/** Link text in Markdown, which may hold a pair of brackets, as in a[0]. */
+const inBrackets = String.raw`\[((?:[^[\]\\]|\\.|\[[^[\]]*\])*)\]`;
+/** Images that are kept here. Global, so only for replace and match. */
+export const keptImages = new RegExp(
+  "!" + inBrackets + String.raw`\(\/images\/[^)]*\)`,
+  "g",
+);
+const keptLinks = new RegExp(inBrackets + String.raw`\(\/q\/[^)]*\)`, "g");
 /** Images never leave this computer. Models and public pages get the description. */
 export const withoutImages = (text: string) =>
-  text.replace(
-    /!\[([^\]]*)\]\(\/images\/[^)]*\)/g,
-    (_, alt) =>
-      "[Image not included" + (alt.trim() ? ": " + alt.trim() : "") + "]",
-  );
+  text
+    .replace(
+      keptImages,
+      (_, alt: string) =>
+        "[Image not included" + (alt.trim() ? ": " + alt.trim() : "") + "]",
+    )
+    // Whatever odd text stood before it, the address does not go along.
+    .replace(/\]\(\/images\/[^)]*\)/g, "]");
 /** Links between questions only lead somewhere inside this NullPointer. */
 export const forPublic = (text: string) =>
-  withoutImages(text).replace(/\[([^\]]*)\]\(\/q\/[^)]*\)/g, "$1");
+  withoutImages(text)
+    .replace(keptLinks, "$1")
+    .replace(/\]\(\/q\/[^)]*\)/g, "]");
 /** A past question that may already answer the one being written. */
 export interface Similar {
   id: string;
@@ -267,9 +291,13 @@ export interface Similar {
   verified: number;
   hit?: string;
 }
+/**
+ * Runs on every keystroke. The lookbehinds let each long word be tried once and
+ * not from each of its letters, which took seconds on pasted base64.
+ */
 export function redact(s: string) {
   return s.replace(
-    /(?:sk-|gh[pousr]_|github_pat_|AKIA)[\w-]{8,}|[\w.+-]+@[\w.-]+\.\w+|(?:password|secret|token|api[_-]?key|authorization)\s*[:=].*|(?:[a-z]:\\|\/(?:home|Users|etc|var)\/)\S+|[\w.-]+\.(?:internal|local|corp)\b|\b(?:10|127|192\.168)(?:\.\d{1,3}){2,3}\b|-----BEGIN .*PRIVATE KEY-----[\s\S]*/gi,
+    /(?:sk-|gh[pousr]_|github_pat_|AKIA)[\w-]{8,}|(?<![\w.+-])[\w.+-]+@[\w.-]+\.\w+|(?:password|secret|token|api[_-]?key|authorization)\s*[:=].*|(?:[a-z]:\\|\/(?:home|Users|etc|var)\/)\S+|(?<![\w.-])[\w.-]+\.(?:internal|local|corp)\b|\b(?:10|127|192\.168)(?:\.\d{1,3}){2,3}\b|-----BEGIN .*PRIVATE KEY-----[\s\S]*/gi,
     "[redacted]",
   );
 }

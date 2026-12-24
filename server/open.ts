@@ -88,9 +88,7 @@ function reads(s: Store) {
   };
   return {
     questions(search = "", limit = 20, offset = 0) {
-      const all = s
-        .list(search, false)
-        .filter((r) => posted(r.id) && !r.deleted);
+      const all = s.list(search, false, "main", true).filter((r) => !r.deleted);
       return {
         total: all.length,
         items: all

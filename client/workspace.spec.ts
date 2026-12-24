@@ -9,7 +9,7 @@ it("shows an accessible archive and switches languages without remote translatio
     Response.json(
       url.endsWith("session")
         ? { session: "test" }
-        : { items: [], tags: [], pointers: [] },
+        : { items: [], tags: [], pointers: [], apps: [] },
     ),
   );
   TestBed.configureTestingModule({

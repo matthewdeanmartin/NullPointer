@@ -53,8 +53,8 @@ export const terms: [term: string, meaning: string, path?: string][] = [
     "The broad topic of a question, such as Programming or Cooking. Each question has one. Tags are finer, and there can be many.",
   ],
   [
-    "Practice",
-    "A built-in script that stands in for a model. It is free and works offline.",
+    "Test mode",
+    "Socrates, a short script, plays every voice so you can look around. Turn it on under Settings.",
   ],
   [
     "Private",

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { RequestSpec } from "../contracts/index.ts";
+import { tagName, type RequestSpec } from "../contracts/index.ts";
 import { questionReasons } from "../contracts/review.ts";
 import { RunError } from "./cli.ts";
 import { relevant } from "./manual.ts";
@@ -207,9 +207,9 @@ If it passes, use null for both. In edit, give only the parts you would change, 
           edit: z
             .object({
               why: text.min(1),
-              title: text.optional(),
-              details: text.optional(),
-              tags: z.array(z.string()).optional(),
+              title: text.nullish(),
+              details: text.nullish(),
+              tags: z.array(z.string()).nullish(),
             })
             .nullish(),
           ask: text.nullish(),
@@ -217,8 +217,25 @@ If it passes, use null for both. In edit, give only the parts you would change, 
       );
       if (view.passes) act("vote_up");
       else {
-        if (view.edit) act("suggest_edit", view.edit);
+        let problem: unknown;
+        if (view.edit) {
+          const { why, title, details, tags } = view.edit;
+          const fitting = tags?.filter((t) => tagName.safeParse(t).success);
+          try {
+            act("suggest_edit", {
+              why,
+              // Small models fill in every field, if only with nothing.
+              ...(title ? { title } : {}),
+              ...(details ? { details } : {}),
+              ...(fitting?.length ? { tags: fitting } : {}),
+            });
+          } catch (e) {
+            problem = e;
+          }
+        }
         if (view.ask) act("post_comment", { text: view.ask });
+        // What it asks is worth more than a complaint about its edit.
+        else if (problem) throw problem as Error;
       }
       break;
     }
@@ -279,7 +296,10 @@ When in doubt, it stays open.`,
       else
         act("vote_close", {
           ...{ reason: vote.reason, why: vote.why },
-          ...(vote.main ? { main: vote.main } : {}),
+          // Elsewhere it is often the word null.
+          ...(vote.reason === "duplicate" && vote.main
+            ? { main: vote.main }
+            : {}),
         });
     }
   }

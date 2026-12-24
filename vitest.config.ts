@@ -10,7 +10,7 @@ export default defineConfig({
         "**/*.test.ts",
         // These run as programs of their own, which this cannot measure. The
         // desktop, restore and browser tests start them for real.
-        "server/{bench,build,commit,demo,desktop,local,pages,render,restore,start}.ts",
+        "server/{bench,build,checkup,commit,demo,desktop,local,pages,render,restore,start}.ts",
       ],
       reporter: ["text"],
       skipFull: true,

@@ -27,9 +27,9 @@ jobs:
         with:
           version: "0.14.0"
           enable-cache: false
-      - run: uvx --no-build --from keepachangelog-manager-fork==6.12.0 kaclm validate
+      - run: uvx --no-build --from keepachangelog-manager-fork==6.13.0 kaclm validate
       - env:
           GITHUB_TOKEN: ${{ github.token }}
         run: >-
-          uvx --no-build --from keepachangelog-manager-fork==6.12.0 kaclm
+          uvx --no-build --from keepachangelog-manager-fork==6.13.0 kaclm
           github-release --repository "$GITHUB_REPOSITORY" --pending-only

@@ -12,6 +12,7 @@ import { noClosing, noPeers, usualLimits } from "../contracts/review.ts";
 import { pattern, robot } from "./avatar";
 import { compare } from "./changes";
 import { Peers } from "./peers";
+import { issueAddress, ProblemReport } from "./report";
 import { Review } from "./review";
 import { Snippets } from "./snippets";
 import { Workspace } from "./workspace";
@@ -220,6 +221,56 @@ describe("pictures", () => {
     );
     expect(new Set(known).size).toBe(4);
     for (let i = 0; i < 300; i++) expect(pattern("p" + i).d).not.toBe("");
+  });
+});
+describe("reporting a problem", () => {
+  const params = (url: string) => new URL(url).searchParams;
+  const good = "[Good] Node.js: Fine.\n".repeat(400);
+  const bad = "[Broken] Database: The database is damaged.";
+  it("fills in the form, and drops good news before it drops bad", () => {
+    const short = params(issueAddress("It broke\nbadly", bad)!);
+    expect(short.get("template")).toBe("bug.yml");
+    expect(short.get("title")).toBe("It broke");
+    expect(short.get("what")).toBe("It broke\nbadly");
+    expect(short.get("report")).toBe(bad);
+    const long = issueAddress("It broke", good + bad)!;
+    expect(long.length).toBeLessThanOrEqual(7500);
+    expect(params(long).get("report")).toContain("The database is damaged.");
+    expect(params(long).get("report")).not.toContain("[Good]");
+    // Then the page offers to copy it instead.
+    expect(issueAddress("x".repeat(9000), bad)).toBeUndefined();
+  });
+  it("shows everything, takes private things out and can be cancelled", async () => {
+    const {
+      page,
+      settled,
+      press,
+      it: box,
+    } = show(ProblemReport, {
+      seen: {
+        ...{ at: "2026-12-24", online: false },
+        checks: [
+          {
+            ...{ id: "turns", group: "voices", light: "yellow" },
+            ...{ name: "Latest turns", say: "turns-failed" },
+            facts: "me@example.com said sk-abcdefgh12345678, Codex 0.180.0",
+          },
+        ],
+      },
+    });
+    await settled("Report a problem");
+    const shown = () => box.text();
+    expect(shown()).toContain("Codex 0.180.0");
+    expect(shown()).not.toMatch(/example\.com|sk-abc/);
+    const href = () => page.querySelector<HTMLAnchorElement>("a.primary")!.href;
+    expect(params(href()).get("report")).toBe(shown());
+    // What the author adds is theirs, but it warns.
+    box.what.set("Write to me@example.com");
+    await settled("Everyone will be able to read it");
+    let closed = false;
+    box.closed.subscribe(() => (closed = true));
+    press("Cancel");
+    expect(closed).toBe(true);
   });
 });
 describe("snippets", () => {

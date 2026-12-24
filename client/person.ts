@@ -377,7 +377,7 @@ export class About {
     { id: "github", name: "GitHub", example: "octocat" },
     {
       ...{ id: "stackoverflow", name: "Stack Overflow" },
-      example: "https://stackoverflow.com/users/…",
+      example: "https://stackoverflow.com/users/22656/jon-skeet",
     },
   ];
   person: Person = structuredClone(nobody);

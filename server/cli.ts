@@ -18,6 +18,14 @@ import type { Cli, CliName, Profile } from "../contracts/index.ts";
  * See legal_and_tos/README.md before changing anything here.
  */
 export class RunError extends Error {}
+/** The program refused a flag. Which program that was is added later. */
+export class OldApp extends RunError {
+  flag: string;
+  constructor(flag: string) {
+    super("The installed app is too old for NullPointer. Update it.");
+    this.flag = flag;
+  }
+}
 
 const windows = process.platform === "win32";
 const home = homedir();
@@ -51,8 +59,9 @@ function program(path: string, name: string) {
     ?.map((entry) => join(dirname(path), entry))
     .find(isFile);
 }
-export function locate(name: string, override = "") {
-  if (override) return isFile(override) ? program(override, name) : undefined;
+/** Every copy of a program, in the order they are found. */
+export function copies(name: string) {
+  const all: string[] = [];
   const folders = [
     ...(process.env["PATH"] ?? "").split(delimiter).filter(Boolean),
     ...(known[name] ?? []),
@@ -62,9 +71,13 @@ export function locate(name: string, override = "") {
     for (const ext of windows ? [".exe", ".cmd"] : [""]) {
       const path = join(folder, name + ext);
       const found = isFile(path) && program(path, name);
-      if (found) return found;
+      if (found && !all.includes(found)) all.push(found);
     }
-  return undefined;
+  return all;
+}
+export function locate(name: string, override = "") {
+  if (override) return isFile(override) ? program(override, name) : undefined;
+  return copies(name)[0];
 }
 /** Only the expected program names may be configured as an executable. */
 export const validPath = (name: CliName, path: string) =>
@@ -308,16 +321,19 @@ export function readOutput(
   r: { code: number | null; out: string; err: string },
 ) {
   const reason = (text: string) => {
+    // First, because the help that follows can mention anything.
+    const odd =
+      /unexpected argument '?(--[a-z-]+)|unknown option '?(--[a-z-]+)|unknown feature flag:? ([a-z_]+)/i.exec(
+        text,
+      );
+    if (odd || /unknown (option|feature|configuration)/i.test(text))
+      throw new OldApp(odd?.slice(1).find(Boolean) ?? "");
     if (
       /not logged in|log ?in again|\/login|unauthori[sz]ed|\b401\b/i.test(text)
     )
       return "Sign in to the installed app again.";
     if (/limit|\b429\b|quota|credits/i.test(text))
       return "The account's usage limit was reached.";
-    if (
-      /unknown (option|feature|configuration)|unexpected argument/i.test(text)
-    )
-      return "This version of the installed app does not support the text-only flags. Update it.";
     if (/model/i.test(text)) return "The installed app rejected the model.";
     return "The installed app stopped without an answer.";
   };
@@ -379,6 +395,25 @@ async function temporary<T>(fn: (dir: string, cwd: string) => Promise<T>) {
       });
   }
 }
+/**
+ * Someone can have several copies, and the first one on the PATH may not be the
+ * one they updated. So this names the file and its version.
+ */
+async function named<T>(name: CliName, path: string, run: () => Promise<T>) {
+  try {
+    return await run();
+  } catch (e) {
+    if (!(e instanceof OldApp)) throw e;
+    const app = name === "claude" ? "Claude Code" : "Codex";
+    const version = await quick(path, ["--version"]).then(
+      ({ out }) => /\d+\.\d+\.\d+/.exec(out)?.[0],
+      () => undefined,
+    );
+    throw new RunError(
+      `${app} ${version ?? "(unknown version)"} at ${path} does not know ${e.flag || "a setting"} that NullPointer needs. Update that copy, or choose another one in Settings → Models → Program location.`,
+    );
+  }
+}
 /** Writes the files a command mentions and puts their paths in it. */
 function fill(dir: string, args: string[], files: Record<string, string>) {
   const paths = Object.entries(files).map(([name, content], i) => {
@@ -407,9 +442,8 @@ export const ask = (
       [placeholder]: system,
       [schemaPlaceholder]: JSON.stringify(judgement),
     });
-    return readOutput(
-      name,
-      await collect(start(path, real, cwd), signal, user),
+    return named(name, path, async () =>
+      readOutput(name, await collect(start(path, real, cwd), signal, user)),
     );
   });
 export const runTurn = (
@@ -436,9 +470,32 @@ export const runTurn = (
         },
       }),
     });
-    const child = start(path, args, cwd, { [tokenName]: t.token });
-    return readOutput(name, await collect(child, t.signal, t.opening));
+    return named(name, path, async () => {
+      const child = start(path, args, cwd, { [tokenName]: t.token });
+      return readOutput(name, await collect(child, t.signal, t.opening));
+    });
   });
+/**
+ * Flags and features that NullPointer needs and this copy does not have. Codex
+ * lists all of its own. Claude Code leaves some out of its help, so that would
+ * prove nothing.
+ */
+export async function lacks(name: CliName, path: string): Promise<string[]> {
+  if (name !== "codex") return [];
+  const [help, features] = await Promise.all([
+    quick(path, ["exec", "--help"]),
+    quick(path, ["features", "list"]),
+  ]);
+  const args = command(name, "model");
+  const flags = args.filter((a) => /^--[a-z]/.test(a));
+  const wanted = args.filter((_, i) => args[i - 1] === "--disable");
+  const known = new Set(features.out.match(/^\S+/gm));
+  return [
+    ...new Set(flags.filter((f) => !help.out.includes(f))),
+    // An empty list means that this one cannot say.
+    ...(known.size ? wanted.filter((f) => !known.has(f)) : []),
+  ];
+}
 export async function codexModels(path: string): Promise<string[]> {
   const { out } = await quick(path, ["debug", "models"]);
   return JSON.parse(out)

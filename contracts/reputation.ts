@@ -67,6 +67,9 @@ export interface Stats {
   spent: number;
 }
 type Counts = Record<string, number>;
+/** Without the names every object has, since "constructor" is a fair tag. */
+const none = <T>(): Record<string, T> =>
+  Object.create(null) as Record<string, T>;
 export interface Standings {
   stats: Stats;
   /** By voice, then by voice and tag. */
@@ -129,18 +132,18 @@ export function standings(
 ): Standings {
   const posted = questions.filter((q) => q.posted);
   const all = questions.flatMap((q) => q.answers.map((a) => ({ q, a })));
-  const reputation: Counts = {};
-  const tagged: Record<string, Counts> = {};
-  const voices: Record<string, Counts> = {};
+  const reputation = none<number>();
+  const tagged = none<Counts>();
+  const voices = none<Counts>();
   const award = (bot: string, badge: string) => {
-    const own = (voices[bot] ??= {});
+    const own = (voices[bot] ??= none());
     own[badge] = (own[badge] ?? 0) + 1;
   };
   for (const { q, a } of all) {
     if (!a.bot) continue;
     const n = points(a);
     reputation[a.bot] = (reputation[a.bot] ?? 0) + n;
-    const tags = (tagged[a.bot] ??= {});
+    const tags = (tagged[a.bot] ??= none());
     for (const t of q.tags) tags[t] = (tags[t] ?? 0) + n;
     const results = a.outcomes.map((o) => o.result);
     if (results[0] === "worked" && works(a)) award(a.bot, "Nailed It");
@@ -152,7 +155,7 @@ export function standings(
     reputation[bot] = Math.max(0, n);
   for (const [bot, tags] of Object.entries(tagged)) {
     const earned = Object.entries(tags).filter(([, n]) => n > 0);
-    tagged[bot] = Object.fromEntries(earned);
+    tagged[bot] = Object.assign(none<number>(), Object.fromEntries(earned));
     for (const [, n] of earned) if (n >= 100) award(bot, "Specialist");
   }
   const count = (test: (q: QuestionFact) => unknown) =>

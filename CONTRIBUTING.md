@@ -4,12 +4,13 @@ How to work on NullPointer. For using it, see the [README](README.md) and the [u
 
 ## Set up
 
-You need Node.js **26.15.1** (`.nvmrc` and CI use that one, and any later 26 works), make, and [Hugo](https://gohugo.io/installation/) **0.172.3** on PATH for the full test suite. On Windows, use Git Bash.
+You need Node.js **26.15.1** (`.nvmrc` and CI use that one, and any later 26 works), make, [uv](https://docs.astral.sh/uv/) for the changelog, and [Hugo](https://gohugo.io/installation/) **0.172.3** on PATH for the full test suite. On Windows, use Git Bash.
 
 ```sh
 make setup    # packages, the test browser and a first build
 make check    # everything CI checks
-make help     # the rest
+make doctor   # what is wrong with your setup, if something is
+make          # lists the rest
 ```
 
 The Makefile only calls the scripts in `package.json`, so `npm run` works as well. To work on the pages, run `make start` in one terminal and `make dev` in another, then open localhost port 4200.
@@ -19,10 +20,16 @@ The Makefile only calls the scripts in `package.json`, so `npm run` works as wel
 - `npm run lint` checks layout, mistakes and types. Prettier, ESLint and TypeScript each have one job, and CI runs all three. `npm run format` fixes the layout.
 - `npm test` runs SQLite/Fastify and Angular Vitest suites, and fails if coverage of the server falls below the floor in `vitest.config.ts`. `server/rules.test.ts` tries made-up input against rules that must always hold. No test uses a real model, network or saved key. Use `npx playwright install chromium` and `npm run e2e` after building. CI covers Windows and Linux with synthetic data.
 - Workflows name exact action versions, and `.github/workflows/actions.lock` records the commit behind each one. After changing an action, run `gh actions-lock --no-interactive`. CI checks the lockfile and runs zizmor when workflow files change. `theme-pages.yml` is copied into other repositories, so it pins full commits itself. Update those by hand, because Dependabot does not read that file.
+- `server/storm.test.ts` does random things in random order and checks that the data stays sound. `STORM=1000 npx vitest run server/storm` looks longer, with new dice, and then searches for the shortest way to fail. `server/parity.test.ts` asks the demo and the app the same odd searches.
+- When you fix a bug, first write the test that fails. A test that passes with the fix taken out proves nothing.
 - `npm run bench` generates 1,000 and 10,000 synthetic questions in temporary directories. Search data loads on the first search. Large sites still download the whole index on search.
 - `server/open.ts` is the API for other programs. Its replies are stable, so add fields and never rename them. The pages use `/api`, which may change at any time.
 - Tests set `NULLPOINTER_OFFLINE`, so nothing asks GitHub. To see April in December, use **Settings → Fun**.
 - Limits on voices have their own tests in `server/peers.test.ts`. They break the other protections on purpose. Keep them passing, and keep the triggers in `server/011.sql`.
+
+## The doctor
+
+`server/doctor.ts` holds the checks behind **Help → Doctor** and `npm run doctor`. If someone reports a problem that a check could have found, add the check with the fix. It may only read, and its facts must never include a question, a key or a person's folder. The words are in `contracts/doctor.ts`.
 
 ## Where things are
 
@@ -34,6 +41,7 @@ The Makefile only calls the scripts in `package.json`, so `npm run` works as wel
 | `desktop`, `src-tauri` | The desktop app |
 | `product`, `theme` | The project site, and the look of a published archive |
 | `e2e` | Browser tests |
+| `.claude/skills` | How an agent helps someone set NullPointer up |
 
 See [the design plan](spec/plan.md), [storage notes](spec/storage.md) and [the desktop design](spec/desktop.md). Read [the terms findings](legal_and_tos/README.md) before changing a provider or the visual design.
 
@@ -56,7 +64,7 @@ The window loads its pages from the app and sends requests to a bundled Node.js 
 
 ## Project site
 
-The [product page and demo](https://matthewdeanmartin.github.io/NullPointer/) are published by the **Publish site** workflow on every push to main. Run `npm run pages` to build them in `dist/pages`. The demo is the real app with `client/demo/api.ts` in place of the server, so it needs no backend and sends nothing. Its voice, Socrates, is a script. The site also includes a sample published archive built from `fixtures/demo.json`. `llms-full.txt` is put together from the README, the user guide and SECURITY.md, so keep those readable on their own. To preview it, set PAGES_BASE to `http://127.0.0.1:4318/NullPointer/`, build, and run `npm run pages:serve`. Set PORT if 4318 is taken. While it is running, `npm run pages:shots` retakes the pictures on the product page.
+The [product page and demo](https://matthewdeanmartin.github.io/NullPointer/) are published by the **Publish site** workflow on every push to main. Run `npm run pages` to build them in `dist/pages`. The demo is the real app with `client/demo/api.ts` in place of the server, so it needs no backend and sends nothing. Its three voices are scripts. The site also includes a sample published archive built from `fixtures/demo.json`. `llms-full.txt` is put together from the README, the user guide and SECURITY.md, so keep those readable on their own. To preview it, set PAGES_BASE to `http://127.0.0.1:4318/NullPointer/`, build, and run `npm run pages:serve`. Set PORT if 4318 is taken. While it is running, `npm run pages:shots` retakes the pictures on the product page.
 
 ## Credit your session
 
@@ -64,7 +72,7 @@ If you are an AI model and you changed this repository, add an entry at the end 
 
 ## Releasing
 
-`CHANGELOG.md` is the only place the version is written. [kaclm](https://pypi.org/project/keepachangelog-manager-fork/) maintains it and every build reads it.
+[kaclm](https://pypi.org/project/keepachangelog-manager-fork/) 6.13 or later keeps `CHANGELOG.md` and writes each new version into the desktop app's files, which `changelogmanager.toml` lists. Do not change a version by hand.
 
 1. While working, add notes: `uvx --from keepachangelog-manager-fork kaclm add -t added -m "What is now possible."`
 2. Run **Prepare release** from the Actions tab. Leave the version as `auto`, or enter one. Enter `0.1.0` for the first release, since `auto` would choose 0.0.1. It moves the notes under that version on a branch, then builds, installs and tries the app on Windows and Linux. It opens a pull request only if that works.

@@ -58,7 +58,7 @@ describe("search", () => {
       tags: ["python"],
       notTags: ["js"],
       phrases: ["a b"],
-      not: ["old"],
+      notWords: ["old"],
       is: ["verified"],
       answers: { op: ">=", n: 2 },
       words: ["node", "sqlite"],

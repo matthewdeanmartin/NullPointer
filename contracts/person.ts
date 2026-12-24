@@ -63,7 +63,7 @@ export function account(source: Source, text: string) {
     ? /^(?:https?:\/\/(?:www\.)?github\.com\/)?([a-z\d](?:[a-z\d-]{0,38}))\/?$/i.exec(
         value,
       )?.[1]
-    : /^(?:https?:\/\/(?:www\.)?stackoverflow\.com\/users\/)?(\d{1,10})(?:[/?#].*)?$/i.exec(
+    : /^(?:(?:https?:\/\/)?(?:www\.)?stackoverflow\.com\/users\/|user:)?(\d{1,10})(?:[/?#].*)?$/i.exec(
         value,
       )?.[1];
 }

@@ -1,5 +1,5 @@
 import type { Profile, Similar, Thread } from "../../contracts/index.ts";
-import { consider, quote, type Move } from "./socrates";
+import { consider, quote, type Move } from "../../contracts/socrates.ts";
 
 /** The demo's voices are short scripts. None of them is a model. */
 const script = (id: string, name: string, card: string): Profile =>

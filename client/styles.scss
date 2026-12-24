@@ -335,6 +335,9 @@ h2 > np-avatar,
 np-person > .row:not(.profileHead) {
   margin: 4px 0 26px;
 }
+np-roles [role="status"] {
+  margin-left: 8px;
+}
 .who {
   display: flex;
   align-items: center;
@@ -383,6 +386,76 @@ np-person > .row:not(.profileHead) {
     700 30px ui-monospace,
     monospace;
   letter-spacing: 0.1em;
+}
+.turn {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 12px;
+  border-left: 6px solid var(--action);
+  background: var(--panel);
+}
+.light {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+}
+.light.red {
+  background: light-dark(#c5221f, #ff7a70);
+  // A square, so it does not depend on seeing red.
+  border-radius: 2px;
+}
+.light.yellow {
+  background: light-dark(#e0a100, #ffcf4d);
+}
+.light.green {
+  background: light-dark(#1d8348, #5fd18b);
+}
+.light.gray {
+  border-color: var(--field);
+}
+.welcome .who {
+  font-size: 16px;
+}
+.verdict {
+  margin: 18px 0;
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--panel);
+  font-size: 16px;
+}
+.total {
+  margin-left: 12px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.checks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.checks li {
+  display: flex;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.checks .light {
+  margin-top: 5px;
+}
+.checks p {
+  margin: 2px 0 0;
+}
+.state {
+  margin-left: 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.todo {
+  font-weight: 600;
 }
 .badge {
   padding: 10px 14px;

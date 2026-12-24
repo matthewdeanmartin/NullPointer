@@ -287,6 +287,11 @@ export const features: [group: string, items: Feature[]][] = [
         path: "/publish",
       },
       {
+        name: "Find out what is wrong",
+        how: "Doctor checks the app, your voices and the network, and says what to do.",
+        ...{ path: "/doctor", isNew: true },
+      },
+      {
         name: "Back up",
         how: "Writes a copy of everything to your profile folder.",
         ...{ path: "/settings", fragment: "maintenance" },

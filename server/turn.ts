@@ -13,6 +13,7 @@ import { keywords } from "../contracts/query.ts";
 import { cliPath, failure, validModel } from "./provider.ts";
 import { check, type Store } from "./store.ts";
 import { cloned } from "./manual.ts";
+import { consider } from "../contracts/socrates.ts";
 import { stepwise, walk } from "./steps.ts";
 import { mcp, use, type Visit } from "./tools.ts";
 
@@ -42,6 +43,7 @@ export interface Turn {
   opening: string;
   who: Profile;
   visit: Visit;
+  reason: Reason;
   token: string;
   signal: AbortSignal;
 }
@@ -62,7 +64,8 @@ const acted = (v: Visit) =>
   v.posts.length > 0 || v.voted || v.graded || v.decided;
 const lost = (role: Role, text: string) =>
   `You were here a moment ago and wrote the text below without posting it, so nobody saw it. If it still helps, use ${posting[role]}. If you meant to stay silent, reply done.\n\n${text}`;
-async function practice(s: Store, { visit, signal }: Turn) {
+/** Socrates, for test mode. A script, so nothing leaves this computer. */
+async function practice(s: Store, { visit, reason, signal }: Turn) {
   const read = (name: string, input = {}) => {
     const { output, failed } = use(s, visit, name, input);
     if (failed) throw new RunError(output);
@@ -83,7 +86,7 @@ async function practice(s: Store, { visit, signal }: Turn) {
     const hits = wanted.filter((w) => found.has(w)).length;
     read("grade", {
       score: Math.round((10 * hits) / Math.max(1, wanted.length)),
-      feedback: `**Practice grade.** Your attempt shares ${hits} of ${wanted.length} key words with the answer that worked. Connect a real model for a real grade.`,
+      feedback: `**Test grade.** Your attempt shares ${hits} of ${wanted.length} key words with the answer that worked. Connect a real model for a real grade.`,
     });
     return { cost: 0 };
   }
@@ -91,7 +94,7 @@ async function practice(s: Store, { visit, signal }: Turn) {
     for (const answer of visit.review ?? [])
       read("review_answer", {
         ...{ answer, correct: 3, responsive: 3, explained: 2, usable: 2 },
-        ...{ honest: 3, why: "Practice review. It gives everyone this grade." },
+        ...{ honest: 3, why: "Test review. It gives everyone this grade." },
       });
     return { cost: 0 };
   }
@@ -101,7 +104,7 @@ async function practice(s: Store, { visit, signal }: Turn) {
         reason: "details",
         why: "Say what exactly is slow or failing, with the error or a timing.",
       });
-    else read("vote_open", { why: "Practice vote. It can be answered." });
+    else read("vote_open", { why: "Test vote. It can be answered." });
     return { cost: 0 };
   }
   const replied = q.comments.at(-1)?.by === "the asker";
@@ -121,21 +124,15 @@ async function practice(s: Store, { visit, signal }: Turn) {
       });
     return { cost: 0 };
   }
-  if (vague && !replied)
-    read("post_comment", {
-      text: "Which operation is failing or slow? Share a minimal example, the actual timing or error, and what you expected.",
-    });
-  else
-    read("post_answer", {
-      text:
-        "**Practice answer.** This offline simulator only shows how the site works. " +
-        (visit.stuck
-          ? `It saw ${q.answers.length} earlier answers before trying for the bounty. `
-          : "") +
-        (replied
-          ? `It read your comment: "${q.comments.at(-1).text.slice(0, 200)}"`
-          : "Connect a real model in Settings for a real answer."),
-    });
+  const thread = s.thread(visit.q);
+  // A reply goes where the author last wrote.
+  const last = thread.posts.filter((p) => !p.bot && !p.deleted).at(-1);
+  const under =
+    ["reply", "named"].includes(reason) && last?.type === "comment"
+      ? last.parent
+      : null;
+  const { tool, ...input } = consider(thread, visit.who.id, reason, under);
+  read(tool, input);
   return { cost: 0 };
 }
 export const take: Taker = async (s, t, site) => {
@@ -197,7 +194,7 @@ export function turns(
   function background(q: string, ids: string[], reason: Reason, role: Role) {
     for (const id of ids)
       if (
-        s.one("SELECT 1 FROM profiles WHERE id=? AND model<>''", id) &&
+        s.voice(id) &&
         !later.some((l) => l[0] === q && l[1] === id && l[3] === role)
       )
         later.push([q, id, reason, role]);
@@ -213,11 +210,7 @@ export function turns(
       (id) =>
         s.ungraded(q, id).length &&
         // Nobody pressed a button, so a vendor's own app needs permission.
-        (!alone ||
-          apps ||
-          !isCli(
-            s.one("SELECT provider FROM profiles WHERE id=?", id)?.["provider"],
-          )),
+        (!alone || apps || !isCli(s.voice(id)?.provider ?? "")),
     );
     background(q, ids, "peer", "reviewer");
     return ids.length;
@@ -230,9 +223,8 @@ export function turns(
   }
   /** A configured voice, with another model for one turn if asked. */
   function voice(id: string, boost?: Extra["boost"]) {
-    const saved = s.one("SELECT * FROM profiles WHERE id=?", id) as
-      Profile | undefined;
-    check(saved?.model, 400);
+    const saved = s.voice(id);
+    check(saved, 400);
     const who = { ...saved, ...boost };
     // The usual host belongs to the usual model.
     if (who.provider === "openrouter" && saved.route === hostFor(saved.model))
@@ -366,7 +358,7 @@ export function turns(
         control.signal.throwIfAborted();
         return await taker(
           s,
-          { system, opening, who, visit, token, signal },
+          { system, opening, who, visit, reason, token, signal },
           site,
         );
       } finally {

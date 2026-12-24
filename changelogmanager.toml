@@ -1,0 +1,10 @@
+# Used by kaclm in the release workflows. One version for everything: the
+# changelog decides it, and "Prepare release" writes it into these files.
+[versioning]
+scheme = "semver"
+
+[[components]]
+name = "default"
+changelog = "CHANGELOG.md"
+# Cargo.lock follows Cargo.toml.
+version_files = ["src-tauri/Cargo.toml", "src-tauri/tauri.conf.json"]

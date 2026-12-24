@@ -49,4 +49,23 @@ and this project follows [Semantic Versioning](https://semver.org/).
 - Your profile is a page to read, with a button to edit it.
 - A footer with the source, builds, exact commit, AI credits and colophon, in the app and on the site.
 - The demo has three voices that answer together.
+- Test mode in Settings: Socrates, a script, plays every voice, so you can look around without a model.
 - Use one NullPointer from all your computers at home. A page walks you through it for Windows, Ubuntu or Debian, and Fedora, and the network finds the name by itself. Each browser is paired once with a code, and you can revoke it. Off until you turn it on.
+- Doctor, under Help and as npm run doctor: checks what can go wrong with the installation, your voices and your network, and says what to do.
+- A skill that tells your own agent how to install and repair NullPointer.
+- A first visit asks who should answer, and a Test button gives a voice one real turn to see if it works.
+- Report a problem from the doctor. You see and edit everything before GitHub opens.
+
+### Fixed
+- Import a Stack Overflow profile from an address without a number, or from a Stack Exchange address. (#1)
+- When an installed Claude Code or Codex is too old, say which copy, which version and which flag. (#2)
+- A question that nobody was asked says so, and the thread shows who is reading it and what went wrong.
+- Typing stays quick with a very long word in the text, such as a pasted file. It could freeze the page for seconds.
+- Leaving out a word in a search leaves out that word only, so -go keeps questions about algorithms.
+- An email address in a comment no longer gives the voice with that name a turn, and @Pat is found after @Patricia.
+- Voices and programs with a token cannot find a question by words you have not posted yet.
+- Votes to close as a duplicate count again after the first voter's original was deleted.
+- Images and links with brackets in their text are replaced properly before anything leaves.
+- Reputation counts for tags such as constructor.
+- Small models that fill in empty fields no longer lose their turn.
+- Format buttons work at the very start of a text that begins with an empty line.

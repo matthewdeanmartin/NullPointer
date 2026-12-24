@@ -17,7 +17,10 @@ export type State = (typeof states)[number];
 export interface Query {
   words: string[];
   phrases: string[];
+  /** Text to leave out, wherever it stands. */
   not: string[];
+  /** Words to leave out, and only as whole words. */
+  notWords: string[];
   tags: string[];
   notTags: string[];
   is: State[];
@@ -36,6 +39,7 @@ export function parseQuery(text: string): Query {
     words: [],
     phrases: [],
     not: [],
+    notWords: [],
     tags: [],
     notTags: [],
     is: [],
@@ -61,11 +65,14 @@ export function parseQuery(text: string): Query {
     else if (key) q.problems.push(match[0]);
     else {
       const word = g["word"]!;
-      if (g["not"]) q.not.push(word);
+      if (g["not"])
+        (/^[\p{L}\p{N}]+$/u.test(word) ? q.notWords : q.not).push(word);
       else {
         const parts = word.match(/[\p{L}\p{N}]+/gu) ?? [];
         // "C++" and "F#" would become a search for one letter. Match them exactly.
         const bare = word.replace(/[?.,!;:]+$/, "");
+        // A dash between words, or quotes still being typed, mean nothing.
+        if (!parts.length && (bare.length < 2 || /^"+$/.test(bare))) continue;
         if (parts.join("").length <= 2 && /[^\p{L}\p{N}]/u.test(bare))
           q.phrases.push(bare);
         else q.words.push(...parts);
@@ -74,6 +81,15 @@ export function parseQuery(text: string): Query {
   }
   return q;
 }
+/** The word itself, and not a longer one that contains it. */
+export const hasWord = (text: string, word: string) =>
+  new RegExp(`(?<![\\p{L}\\p{N}])${word}(?![\\p{L}\\p{N}])`, "iu").test(text);
+/** Letters without accents or case, as the search index sees them. */
+export const plain = (text: string) =>
+  text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+/** The start of a word, as the index finds it. */
+export const hasStart = (text: string, start: string) =>
+  new RegExp(`(?<![\\p{L}\\p{N}])${plain(start)}`, "u").test(plain(text));
 const common = new Set(
   (
     "a an and are as at be been but by can cannot could did do does doing for from get getting had has have how i if in into is it its me my no not of on or should so than that the their them then there these this to up us use using was we were what when where which while who why will with without would you your " +

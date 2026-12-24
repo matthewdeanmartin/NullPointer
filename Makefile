@@ -1,9 +1,10 @@
 # Short names for the scripts in package.json, which do the work.
 # On Windows, run make from Git Bash.
-.PHONY: help setup build start dev check lint format test e2e pages desktop clean
+.PHONY: help setup doctor build start dev check lint format test e2e pages desktop clean
 
 help:
 	@echo "make setup    install packages and the test browser, then build"
+	@echo "make doctor   find out what is wrong and how to fix it"
 	@echo "make start    build and open NullPointer"
 	@echo "make dev      serve the pages with live reload (needs make start)"
 	@echo "make check    lint, build, unit tests and browser tests, like CI"
@@ -20,6 +21,10 @@ setup:
 	npx playwright install chromium
 	npm run build
 	@hugo version 2>/dev/null | grep -q "v0.172.3-" || echo "Note: publishing and the full tests need Hugo 0.172.3 on PATH. Everything else is ready."
+
+# Fine without make too: node server/doctor.mjs
+doctor:
+	@node server/doctor.mjs
 
 build:
 	npm run build

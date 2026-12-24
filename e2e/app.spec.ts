@@ -1,5 +1,6 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import { accessible } from "./accessible.ts";
+import { withVoices } from "./setup.ts";
 test("offline archive, moderation and recovery", async ({ page }) => {
   const bugs: string[] = [];
   page.on("pageerror", (e) => {
@@ -21,22 +22,22 @@ test("offline archive, moderation and recovery", async ({ page }) => {
   await expect(page.locator("#title")).toHaveValue(
     "Why is my Python program slow?",
   );
-  await button("Post and ask Practice").click();
+  await button("Post and ask Socrates").click();
   await expect(
-    page.getByText("Which operation", { exact: false }).first(),
+    page.getByText(/what number would be fast enough/).first(),
   ).toBeVisible();
   await expect(page.getByText("Waiting for you").first()).toBeVisible();
   const reply = page.getByLabel("Add a comment").first();
   await reply.fill("The loop takes 1s, I expected 30ms");
-  await expect(page.getByText(/^Goes to\s+Practice/)).toBeVisible();
+  await expect(page.getByText(/^Goes to\s+Socrates/)).toBeVisible();
   await reply.press("Control+Enter");
   await expect(
-    page.getByText("It read your comment", { exact: false }),
+    page.getByText('You wrote "The loop takes 1s', { exact: false }),
   ).toBeVisible();
-  await expect(button("Ask Practice")).toBeVisible();
+  await expect(button("Ask Socrates")).toBeVisible();
   await button("Details").click();
   await expect(page.getByRole("dialog")).toContainText("1. read_thread");
-  await expect(page.getByRole("dialog")).toContainText("2. post_answer");
+  await expect(page.getByRole("dialog")).toContainText("2. post_comment");
   await page.keyboard.press("Escape");
   await page
     .getByLabel("Your answer")
@@ -83,8 +84,6 @@ test("Spanish language and local export of edited public text only", async ({
   await expect(page.locator("details")).toHaveCount(0);
   await expect(page.getByText("Publish your site")).toHaveCount(0);
   await page.getByRole("link", { name: "Settings", exact: true }).click();
-  await page.getByRole("button", { name: "OpenRouter", exact: true }).click();
-  await expect(page.getByLabel("OpenRouter API key")).toBeVisible();
   await page.getByRole("link", { name: "Publish your site" }).click();
   await page
     .getByLabel("Pages destination")
@@ -134,7 +133,11 @@ test("find a rare tag, edit its description and open filtered Home", async ({
 });
 test("save a local user and show who a comment reaches, without contacting a provider", async ({
   page,
+  baseURL,
 }) => {
+  await withVoices(baseURL!, () => real(page));
+});
+async function real(page: Page) {
   await page.goto("/settings");
   await page.getByRole("button", { name: "Ollama", exact: true }).click();
   await page.getByLabel("Model ID").fill("local-demo");
@@ -142,8 +145,9 @@ test("save a local user and show who a comment reaches, without contacting a pro
   const answers = (name: string) =>
     page.getByRole("checkbox", { name: "Answers: " + name, exact: true });
   await expect(answers("Ollama")).toBeChecked();
-  // Someone real answers now, so the simulator stops.
-  await expect(answers("Practice")).not.toBeChecked();
+  // Claude and Codex are there too, and off.
+  for (const name of ["Claude", "Codex"])
+    await expect(answers(name)).not.toBeChecked();
   await page.getByRole("link", { name: "Voices", exact: true }).click();
   await page.getByRole("button", { name: "Add voice" }).click();
   const dialog = page.getByRole("dialog");
@@ -156,7 +160,7 @@ test("save a local user and show who a comment reaches, without contacting a pro
   await expect(dialog).toHaveCount(0);
   await page.reload();
   await expect(answers("Pat")).toBeChecked();
-  await page.getByRole("radio", { name: "Moderates: Practice" }).check();
+  await page.getByRole("radio", { name: "Moderates: Pat" }).check();
   await expect(page.locator("np-roles").getByText("Saved")).toBeVisible();
   await accessible(page);
   await page.getByRole("link", { name: "Questions", exact: true }).click();
@@ -184,12 +188,13 @@ test("save a local user and show who a comment reaches, without contacting a pro
   await page.getByRole("button", { name: "Revision history" }).click();
   await expect(dialog).toContainText("Why salt water?");
   await page.keyboard.press("Escape");
-  // The other tests share this profile and talk to Practice.
+  // It was posted without asking anyone, and the page says so.
+  await expect(page.getByText("Nobody has been asked yet.")).toBeVisible();
+  // The other tests share this profile.
   await page.getByRole("link", { name: "Voices", exact: true }).click();
-  await answers("Practice").check();
-  await answers("Pat").uncheck();
-  await answers("Ollama").uncheck();
+  for (const name of ["Pat", "Ollama"]) await answers(name).uncheck();
+  await page.getByRole("button", { name: "Have nobody moderate" }).click();
+  await expect(page.getByText("Nobody moderates until")).toBeVisible();
   await expect(page.locator("np-roles").getByText("Saved")).toBeVisible();
   await page.waitForLoadState("networkidle");
-  await expect(page.locator("details")).toHaveCount(0);
-});
+}

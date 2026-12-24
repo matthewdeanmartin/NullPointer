@@ -17,11 +17,22 @@ export function wakes(
     .sort((a, b) => b.name.length - a.name.length)
     .filter((p) => {
       const tag = "@" + p.name.toLowerCase();
-      const at = text.toLowerCase().indexOf(tag);
-      if (at < 0 || /[\p{L}\p{N}]/u.test(text[at + tag.length] ?? ""))
-        return false;
-      text = text.slice(0, at) + text.slice(at + tag.length);
-      return true;
+      const letter = /[\p{L}\p{N}]/u;
+      for (
+        let at = text.toLowerCase().indexOf(tag);
+        at >= 0;
+        at = text.toLowerCase().indexOf(tag, at + 1)
+      ) {
+        // "@Patricia" is someone else, and "me@claude.ai" is an address.
+        if (
+          letter.test(text[at + tag.length] ?? "") ||
+          letter.test(text[at - 1] ?? "")
+        )
+          continue;
+        text = text.slice(0, at) + " " + text.slice(at + tag.length);
+        return true;
+      }
+      return false;
     });
   if (named.length) return named;
   const live = posts.filter((p) => !p.deleted);

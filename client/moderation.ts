@@ -94,7 +94,7 @@ export class SuggestedEdit {
           [ngModel]="s.moderation.voice"
           (ngModelChange)="save({ voice: $event })"
         >
-          <option value="">{{ t("Chosen automatically") }}</option>
+          <option value="">{{ t("Nobody") }}</option>
           @for (p of voices(); track p.id) {
             @if (p.model) {
               <option [value]="p.id">{{ p.name }}</option>

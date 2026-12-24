@@ -211,6 +211,43 @@ describe("models reached over the network", () => {
       { body: "A note", parent: id },
     ]);
   });
+  it("forgives what small models put where nothing belongs", async () => {
+    const who = router();
+    const q = add({ title: "It fails", body: "Sometimes" });
+    // The word null, and a title that is there but empty.
+    provider(
+      says({
+        ...{
+          open: false,
+          reason: "details",
+          main: "null",
+          why: "Which error?",
+        },
+      }),
+    );
+    ctx.s.put("closing", JSON.stringify({ on: true, voices: [who], votes: 1 }));
+    // Posting a question is what makes them vote.
+    ctx.s.run("DELETE FROM revisions WHERE q=?", q);
+    await send(`q/${q}/submit`, { version: 1 });
+    expect(await ended(q)).toMatchObject({ state: "done", error: null });
+    expect(ctx.s.get(q).closed).toBe("details");
+    ctx.s.put("closing", "");
+    provider(
+      says({
+        passes: false,
+        edit: { why: "Clearer", title: "", tags: ["ci cd"], details: null },
+        ask: "Which version?",
+      }),
+    );
+    await send("settings", { moderation: { voice: who, auto: false } });
+    await send(`q/${q}/moderate`, {});
+    const run = await ended(q);
+    expect(run).toMatchObject({ role: "moderator", state: "done" });
+    // The edit was no use, but the question to the author still arrives.
+    expect(ctx.s.thread(q).posts.map((p) => p.body)).toEqual([
+      ...["Which version?"],
+    ]);
+  });
   it("walks every other role to its one result", async () => {
     const who = router();
     const q = add({ title: "Old one" });
@@ -369,9 +406,10 @@ describe("models reached over the network", () => {
   });
 });
 
-describe("practice", () => {
+describe("test mode", () => {
   beforeEach(async () => {
     ctx = await api(dir, 4317, { serve: false });
+    ctx.s.put("testing", "1");
   });
   it("shows each part a voice can play", async () => {
     const say = (q: string, body: string) =>
@@ -390,15 +428,25 @@ describe("practice", () => {
     const clear = add({ title: "Why is the sky blue?" });
     await send(`q/${clear}/moderate`, {});
     await ended(clear);
-    expect(ctx.s.thread(clear).voters).toEqual(["Practice"]);
+    expect(ctx.s.thread(clear).voters).toEqual(["Socrates"]);
     await send(`q/${clear}/turn`, { who: "practice" });
     await ended(clear);
-    // The same words twice are refused, and the reason is the real one.
-    await send(`q/${clear}/turn`, { who: "practice" });
-    expect((await ended(clear)).error).toBe("You already posted exactly this.");
-    await say(clear, "@Practice and at dusk?");
+    const said = () => ctx.s.thread(clear).posts.at(-1)!;
+    expect(said()).toMatchObject({ author: "Socrates", type: "comment" });
+    await say(clear, "@Socrates It is blue at noon only");
     await ended(clear);
-    expect(ctx.s.thread(clear).posts.at(-1)!.body).toContain("at dusk?");
+    expect(said().body).toContain('You wrote "It is blue at noon only"');
+    await say(clear, "And red at dusk");
+    await ended(clear);
+    expect(said()).toMatchObject({ type: "answer" });
+    const { id } = said();
+    await send(`q/${clear}/action`, {
+      ...{ action: "outcome", answer: id, result: "failed" },
+      ...{ environment: "", note: "Still blue" },
+    });
+    await ended(clear);
+    const answer = ctx.s.thread(clear).posts.find((p) => p.id === id)!;
+    expect(answer.body).toContain("Still blue");
   });
 });
 
@@ -509,6 +557,51 @@ const codex = async (name, input) => {
     await send(`q/${q}/turn`, { who: "codex" });
     expect((await ended(q)).state).toBe("done");
     expect(ctx.s.thread(q).posts[0]!.body).toBe("leaked: false");
+  });
+  it("tests a voice with one real turn and leaves nothing behind", async () => {
+    const tables = () =>
+      ["questions", "posts", "runs", "revisions", "events", "search"].map(
+        (t) => ctx.s.row("SELECT count(*) n FROM " + t)["n"],
+      );
+    const before = tables();
+    await use(
+      "claude",
+      `input();
+       await claude("read_thread");
+       await claude("post_comment", { text: "Hello from Claude!" });
+       ${claudeSays("done")}`,
+    );
+    const good = await send("profile/test", { id: "claude" });
+    expect(good).toMatchObject({ ok: true, said: "Hello from Claude!" });
+    // It says it is done and never posted, which looks fine from outside.
+    await use(
+      "claude",
+      `input(); await claude("read_thread"); ${claudeSays("ok")}`,
+    );
+    expect(await send("profile/test", { id: "claude" })).toMatchObject({
+      ...{ ok: false, error: "It ended without posting anything." },
+    });
+    await use("claude", `process.stderr.write("401"); process.exitCode = 1;`);
+    expect(await send("profile/test", { id: "claude" })).toMatchObject({
+      ...{ ok: false, error: "Sign in to the installed app again." },
+    });
+    expect(tables()).toEqual(before);
+    await send("profile/test", { id: "ollama" }, 400);
+  });
+  it("names the copy that is too old, and what it does not know", async () => {
+    await use(
+      "codex",
+      `if (args[0] === "--version") { console.log("codex-cli 0.150.0"); return; }
+       input();
+       process.stderr.write("error: unexpected argument '--no-subagents' found");
+       process.exitCode = 2;`,
+    );
+    const q = add();
+    await send(`q/${q}/turn`, { who: "codex" });
+    const { state, error } = await ended(q);
+    expect(state).toBe("failed");
+    expect(error).toMatch(/^Codex 0\.150\.0 at .*codex/);
+    expect(error).toContain("does not know --no-subagents");
   });
   it("asks again once when the app wrote its answer instead of posting it", async () => {
     const text = "Use a set, because a list is searched from the start.";

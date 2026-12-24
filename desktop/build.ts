@@ -16,7 +16,6 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { released } from "./version.ts";
 
 /**
  * Builds the desktop app: npm run desktop makes one to run here, and
@@ -161,15 +160,17 @@ await server();
 const tauri = createRequire(import.meta.url).resolve(
   "@tauri-apps/cli/tauri.js",
 );
-const version = released(readFileSync(at("CHANGELOG.md"), "utf8"));
 const packaging = process.argv.includes("--package");
 execFileSync(
   process.execPath,
   [
-    ...[tauri, "build", "--config", JSON.stringify({ version })],
+    ...[tauri, "build"],
     ...(packaging ? [] : ["--debug", "--no-bundle"]),
     ...["--", "--locked"],
   ],
   { cwd: root, stdio: "inherit" },
+);
+const { version } = JSON.parse(
+  readFileSync(at("src-tauri/tauri.conf.json"), "utf8"),
 );
 console.log("Built NullPointer", version);

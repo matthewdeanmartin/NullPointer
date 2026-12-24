@@ -142,6 +142,9 @@ test("the demo opens a linked thread and explains what it cannot do", async ({
   await expect(page.getByRole("dialog").locator("ins").first()).toBeVisible();
   await page.keyboard.press("Escape");
   await accessible(page);
+  await page.goto(site + "demo/#/doctor");
+  await expect(page.getByText("only your browser is checked")).toBeVisible();
+  await expect(page.locator(".checks li").first()).toContainText("Good");
   for (const name of ["Help", "Voices", "Tags"]) {
     await page.getByRole("link", { name, exact: true }).click();
     await expect(page.locator("h1")).toHaveText(name);

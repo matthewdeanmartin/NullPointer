@@ -11,7 +11,13 @@ import {
 } from "../../contracts/index.ts";
 import { nobody, type Person } from "../../contracts/person.ts";
 import { defaults } from "../../contracts/prompts.ts";
-import { keywords, parseQuery, type State } from "../../contracts/query.ts";
+import {
+  hasStart as starts,
+  hasWord,
+  keywords,
+  parseQuery,
+  type State,
+} from "../../contracts/query.ts";
 import {
   bountySizes,
   myReputation,
@@ -260,8 +266,6 @@ function docs(q: Question): Doc[] {
     ...q.outcomes.map((o) => reply(o.answer, o.environment + " " + o.note)),
   ];
 }
-const starts = (text: string, word: string) =>
-  new RegExp("(^|[^\\p{L}\\p{N}])" + word, "iu").test(text);
 const holds: Record<State, (r: Summary) => unknown> = {
   answered: (r) => r.count,
   unanswered: (r) => !r.count,
@@ -326,6 +330,12 @@ function list(term: string, literal: boolean, site = "main"): Summary[] {
     const exact = query.phrases.map((p) => parts.find((d) => has(d, p)));
     if (exact.includes(undefined)) continue;
     if (query.not.some((p) => parts.some((d) => has(d, p)))) continue;
+    if (
+      query.notWords.some((w) =>
+        parts.some((d) => hasWord([d.title, d.body, d.tags].join(" "), w)),
+      )
+    )
+      continue;
     found.push({ row: { ...row, hit: exact[0] ? exact[0].post : hit }, score });
   }
   return found
@@ -425,8 +435,7 @@ function inbox(): Message[] {
   }));
 }
 const moderator = () =>
-  moderatorOf(state.profiles, state.moderation.voice, state.answering)?.id ??
-  "socrates";
+  moderatorOf(state.profiles, state.moderation.voice)?.id ?? "";
 function account() {
   return copy({
     profiles: state.profiles,
@@ -492,6 +501,7 @@ const settings = () => ({
   answering: [...state.answering],
   moderation: { ...state.moderation },
   portrait: { ...state.portrait },
+  testing: false,
   ...{ peer: noPeers, closing: noClosing, limits: usualLimits },
   following: copy(following()),
   ...{ journey: copy(state.journey), hat: state.hat, rising: false },
@@ -515,7 +525,9 @@ function archive(params: URLSearchParams) {
         const with_ = open.filter((q) => q.draft.tags.includes(tag));
         return {
           ...{ tag, firstSeen: i, total: with_.length },
-          description: state.descriptions[tag] ?? "",
+          description: Object.hasOwn(state.descriptions, tag)
+            ? state.descriptions[tag]!
+            : "",
           example: with_[0]?.draft.title ?? "",
           week: with_.filter((q) => q.updated >= week).length,
         };
@@ -766,7 +778,12 @@ function question(id: string, verb: string, data: any) {
     case "submit": {
       const isNew = !q.revisions.length;
       submit(q);
-      if (isNew && state.moderation.auto && !data.asking?.includes(moderator()))
+      if (
+        isNew &&
+        moderator() &&
+        state.moderation.auto &&
+        !data.asking?.includes(moderator())
+      )
         turn(q, moderator(), "check");
       break;
     }
@@ -803,6 +820,7 @@ function question(id: string, verb: string, data: any) {
       break;
     }
     case "moderate":
+      if (!moderator()) throw refuse();
       submit(q);
       turn(q, moderator(), "check");
       break;
@@ -873,6 +891,7 @@ function answerCall(path: string, data: any): unknown {
       if (data?.about !== undefined) state.about = data.about;
       if (data?.person) state.person = data.person;
       if (data?.peer || data?.closing || data?.limits) throw needsApp();
+      if (data?.testing) throw needsApp();
       if (data?.answering) state.answering = data.answering;
       if (data?.moderation) state.moderation = data.moderation;
       if (data?.portrait) state.portrait = data.portrait;

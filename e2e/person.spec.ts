@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { accessible } from "./accessible.ts";
+import { answerFrom } from "./setup.ts";
 
 const look = (page: Page, value: string) =>
   page.addInitScript((v) => {
@@ -23,7 +24,7 @@ test("answer your own question while asking, and accept two answers", async ({
   await page.getByRole("button", { name: "Post question" }).click();
   const cards = page.locator("article.card");
   await expect(cards).toContainText(["It is warm."]);
-  await page.getByRole("button", { name: "Ask Practice" }).click();
+  await answerFrom(page);
   await expect(cards).toHaveCount(2);
   const accept = page.getByRole("button", { name: "Accept", exact: true });
   await accept.first().click();

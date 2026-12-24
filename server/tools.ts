@@ -4,6 +4,7 @@ import {
   body,
   draft,
   id,
+  keptImages,
   kinds,
   tags,
   withoutImages,
@@ -194,9 +195,7 @@ function decide(
       detail: reason ?? "",
     });
     const { voices, votes } = s.closing();
-    const able = voices.filter((id) =>
-      s.one("SELECT 1 FROM profiles WHERE id=? AND model<>''", id),
-    );
+    const able = voices.filter((id) => s.voice(id));
     s.tally(v.q, Math.max(1, Math.min(votes, able.length)));
   });
   v.decided = true;
@@ -255,7 +254,7 @@ const tool = <T extends z.ZodType>(
  * so put the real ones where the descriptions are.
  */
 function withImages(text: string, original: string) {
-  for (const image of original.match(/!\[[^\]]*\]\(\/images\/[^)]*\)/g) ?? []) {
+  for (const image of original.match(keptImages) ?? []) {
     const shown = withoutImages(image);
     if (!text.includes(shown))
       throw new ToolError("Keep this line in the details: " + shown);
@@ -280,7 +279,7 @@ export const tools = {
     (s, v, { query }) => {
       if (parseQuery(query).is.includes("deleted")) return [];
       return s
-        .list(query, false, s.get(v.q).site)
+        .list(query, false, s.get(v.q).site, true)
         .filter((r) => s.one("SELECT 1 FROM revisions WHERE q=? LIMIT 1", r.id))
         .slice(0, 10)
         .map((r) => {

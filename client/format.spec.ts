@@ -1,6 +1,7 @@
+import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { compare } from "./changes";
-import { format, type Format } from "./format";
+import { format, formats, type Change, type Format } from "./format";
 import { markdown } from "./markdown";
 function run(kind: Format, text: string, from: number, to = from) {
   const c = format(kind, text, from, to);
@@ -69,5 +70,41 @@ describe("showing changes", () => {
     expect(
       marked("Same start.", "Same start. And more words after it.")[0],
     ).toBe("Same start.");
+  });
+});
+describe("the format buttons anywhere in any text", () => {
+  const apply = (text: string, c: Change) =>
+    text.slice(0, c.from) + c.insert + text.slice(c.to);
+  it("work with the cursor before a line break at the very start", () => {
+    const text = "\nabc";
+    const change = format("heading", text, 0, 0);
+    expect(apply(text, change)).toBe("## \nabc");
+  });
+  it("only ever add marks, and give a selection inside the new text", () => {
+    fc.assert(
+      fc.property(
+        fc.constantFrom(...formats),
+        fc.array(fc.constantFrom("a", " ", "\n", "*", "`", "- ", "1. ", "é"), {
+          maxLength: 12,
+        }),
+        fc.nat(20),
+        fc.nat(20),
+        (kind, parts, x, y) => {
+          const text = parts.join("");
+          const [from, to] = [x, y]
+            .map((n) => Math.min(n, text.length))
+            .sort((a, b) => a - b) as [number, number];
+          const change = format(kind, text, from, to);
+          expect(change.from).toBeLessThanOrEqual(change.to);
+          const after = apply(text, change);
+          expect(change.start).toBeLessThanOrEqual(change.end);
+          expect(change.end).toBeLessThanOrEqual(after.length);
+          // No letter of the author's own is lost or doubled.
+          const letters = (t: string) => t.replace(/[^é]/g, "").length;
+          expect(letters(after)).toBe(letters(text));
+        },
+      ),
+      { numRuns: 2000 },
+    );
   });
 });

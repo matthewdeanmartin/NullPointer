@@ -1,11 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
-import { mismatches, released } from "../desktop/version.ts";
 import { InUse, lock } from "./lock.ts";
 
 let dir: string;
@@ -92,24 +91,15 @@ describe("desktop engine", () => {
     release();
   });
 });
-describe("release version", () => {
-  const log =
-    "# Changelog\n\n## [Unreleased]\n\n## [0.2.0] - 2027-01-02\n### Added\n- x\n\n## [0.1.0] - 2026-12-24\n";
-  it("comes from the newest dated heading", () => {
-    expect(released(log)).toBe("0.2.0");
-    expect(released(log.replaceAll("\n", "\r\n"))).toBe("0.2.0");
-    expect(released("## [Unreleased]\n- x")).toBe("0.0.0");
-  });
-  it("stops a release that does not agree", () => {
-    const good = [
-      "NullPointer_0.2.0_x64-setup.exe",
-      "NullPointer-0.2.0-1.x86_64.rpm",
-    ];
-    expect(mismatches("v0.2.0", log, good)).toEqual([]);
-    expect(mismatches("v0.3.0", log, good)).toHaveLength(1);
-    expect(mismatches("v0.2.0", log, [])).toHaveLength(1);
-    expect(
-      mismatches("v0.2.0", log, ["NullPointer_10.2.0_amd64.deb"]),
-    ).toHaveLength(1);
-  });
+it("gives every part of the desktop app the same version", () => {
+  const read = (name: string) =>
+    readFileSync(new URL("../" + name, import.meta.url), "utf8");
+  const { version } = JSON.parse(read("src-tauri/tauri.conf.json"));
+  expect(read("src-tauri/Cargo.toml")).toContain(`\nversion = "${version}"`);
+  expect(read("src-tauri/Cargo.lock").replaceAll("\r", "")).toContain(
+    `name = "nullpointer"\nversion = "${version}"`,
+  );
+  // A release writes a new version into the files listed here.
+  for (const name of ["Cargo.toml", "tauri.conf.json"])
+    expect(read("changelogmanager.toml")).toContain("src-tauri/" + name);
 });

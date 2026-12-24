@@ -1,6 +1,7 @@
 # Release, step 1 of 2. Start this by hand from the Actions tab.
 #
-# It moves the [Unreleased] notes under a version on a new branch, builds and
+# It moves the [Unreleased] notes under a version on a new branch, writes that
+# version into the files changelogmanager.toml lists for Tauri, builds and
 # tries the installers from that branch, and opens a pull request only if they
 # work. Merge it, then publish the draft that "Draft release" creates.
 name: Prepare release
@@ -17,7 +18,7 @@ concurrency:
   group: prepare-release
   cancel-in-progress: false
 env:
-  KACLM: keepachangelog-manager-fork==6.12.0
+  KACLM: keepachangelog-manager-fork==6.13.0
 jobs:
   notes:
     name: Move the notes under a version

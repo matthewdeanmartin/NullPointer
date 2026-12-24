@@ -1,7 +1,7 @@
-import type { Thread } from "../../contracts/index.ts";
+import type { Thread } from "./index.ts";
 
 /**
- * The demo's only voice. It is a short script, not a model, and it never
+ * Who answers in the demo and in test mode. It is a short script, not a model, and never
  * answers: every reply is a question that helps the author find their own.
  */
 export type Move =
@@ -45,6 +45,7 @@ const further = [
 /** A short piece of the author's own words to ask about. */
 export function quote(text: string) {
   const plain = text
+    .slice(0, 5000)
     .replace(/```[\s\S]*?(```|$)/g, " ")
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/@socrates\b[,:]?/gi, " ")

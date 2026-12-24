@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { accessible } from "./accessible.ts";
+import { answerFrom } from "./setup.ts";
 
 async function ask(page: Page, title: string) {
   await page.goto("/");
@@ -13,9 +14,8 @@ test("close, reopen, offer a bounty and award it", async ({ page }) => {
   const dialog = page.getByRole("dialog");
   // Five points each, and a bounty costs 25.
   for (let i = 1; i <= 5; i++) await ask(page, `Practice question ${i}`);
-  await page.getByRole("button", { name: "Ask Practice" }).click();
+  await answerFrom(page);
   const card = page.locator("article.card");
-  await expect(card).toContainText("Practice answer");
   await card.getByRole("button", { name: "Close answer" }).click();
   await dialog.getByLabel("Reason").selectOption("opinion");
   await dialog.getByLabel("Note").fill("No evidence");
@@ -31,7 +31,6 @@ test("close, reopen, offer a bounty and award it", async ({ page }) => {
   await accessible(page);
   await dialog.getByRole("button", { name: "Offer a bounty" }).click();
   await expect(page.getByText("Bounty 25")).toBeVisible();
-  await expect(card).toHaveCount(2);
   await accessible(page);
   await card.first().getByRole("button", { name: "Award bounty" }).click();
   await expect(page.getByText("Bounty +25")).toBeVisible();
@@ -63,8 +62,12 @@ test("ask several at once, with the best record first", async ({ page }) => {
   // Real models are not contacted here, so the server's part is played.
   await page.route("**/api/account", async (route) => {
     const data = await (await route.fetch()).json();
-    for (const p of data.profiles)
-      if (["claude", "ollama"].includes(p.id)) p.model = "test";
+    const [socrates] = data.profiles;
+    for (const [id, name] of [
+      ["claude", "Claude"],
+      ["ollama", "Ollama"],
+    ])
+      data.profiles.push({ ...socrates, id, name, provider: id });
     data.answering = ["practice"];
     data.reputation = { claude: 5, ollama: 140 };
     data.tagged = { claude: { sql: 5 }, ollama: { sql: 140 } };
@@ -95,7 +98,7 @@ test("ask several at once, with the best record first", async ({ page }) => {
   const dialog = page.getByRole("dialog");
   await accessible(page);
   await dialog
-    .getByRole("checkbox", { name: /Practice/ })
+    .getByRole("checkbox", { name: /Socrates/ })
     .uncheck({ timeout: 5000 });
   for (const name of [/Ollama/, /Claude/])
     await dialog.getByRole("checkbox", { name }).check({ timeout: 5000 });
@@ -127,7 +130,7 @@ test("a voice grades an answer from memory", async ({ page }) => {
   await expect(card).not.toContainText("towel");
   await card.getByLabel("Answer it from memory").fill("Wrap it in a towel");
   await card.getByRole("button", { name: "Grade my answer" }).click();
-  await expect(card).toContainText("Practice grade.");
+  await expect(card).toContainText("Test grade.");
   await expect(card).toContainText("Wrap the loaf in a towel");
   await accessible(page);
 });
@@ -141,11 +144,11 @@ test("turn on peer review and votes to close, then improve a question", async ({
   await expect(close).not.toBeChecked();
   await expect(box.getByText("Who reviews")).toHaveCount(0);
   await box.getByRole("combobox", { name: /^When/ }).selectOption("asked");
-  await box.getByRole("checkbox", { name: /Practice/ }).check();
+  await box.getByRole("checkbox", { name: /Socrates/ }).check();
   await close.check();
   await box
     .getByRole("group", { name: "Who votes" })
-    .getByRole("checkbox", { name: /Practice/ })
+    .getByRole("checkbox", { name: /Socrates/ })
     .check();
   await box.getByLabel("Votes needed").selectOption("1");
   await expect(box.getByText("Saved")).toBeVisible();
@@ -161,7 +164,7 @@ test("turn on peer review and votes to close, then improve a question", async ({
     page.getByText("Closed: Needs details or clarity"),
   ).toBeVisible();
   await expect(page.getByText("Say what exactly is slow")).toBeVisible();
-  await expect(page.getByText("Voted by Practice")).toBeVisible();
+  await expect(page.getByText("Voted by Socrates")).toBeVisible();
   await accessible(page);
   await page.getByRole("button", { name: "Edit", exact: true }).click();
   await page.getByLabel("Details · Markdown").fill("It prints KeyError: id");
@@ -182,14 +185,16 @@ test("turn on peer review and votes to close, then improve a question", async ({
 });
 test("an answer shows what its peers thought", async ({ page }) => {
   await ask(page, "Why is the sky blue?");
-  await page.getByRole("button", { name: "Ask Practice" }).click();
+  await answerFrom(page);
   const card = page.locator("article.card");
   await expect(card).toHaveCount(1);
   const id = page.url().split("/").at(-1)!;
-  // Practice is the only voice here, and nobody grades their own answer.
+  // Socrates is the only voice here, and nobody grades their own answer.
   await page.route("**/api/q/" + id, async (route) => {
     const data = await (await route.fetch()).json();
-    const answer = data.posts[0].id;
+    const answer = data.posts.find(
+      (p: { type: string }) => p.type === "answer",
+    ).id;
     const scores = {
       ...{ correct: 0, responsive: 3, explained: 1, usable: 2, honest: 3 },
     };
@@ -206,7 +211,7 @@ test("an answer shows what its peers thought", async ({ page }) => {
 });
 test("the review queues show what is left to do", async ({ page }) => {
   await ask(page, "Is this answer any good?");
-  await page.getByRole("button", { name: "Ask Practice" }).click();
+  await answerFrom(page);
   await expect(page.locator("article.card")).toHaveCount(1);
   await page.getByRole("link", { name: "Review", exact: true }).click();
   await expect(page.getByText("Nothing to remember today.")).toBeVisible();

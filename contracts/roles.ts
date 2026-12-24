@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { isCli } from "./clis.ts";
 // Only types from there: it loads this file first.
 import type { Profile } from "./index.ts";
 
@@ -10,25 +9,16 @@ export const answeringSchema = z
   .max(maxAnswerers)
   .transform((v) => [...new Set(v)]);
 
-type Voice = Pick<Profile, "id" | "provider" | "model">;
-/**
- * Who checks questions. Without a choice it is someone who answers anyway,
- * and an app on a personal plan only when there is nobody else.
- */
-export function moderatorOf<V extends Voice>(
+/** Who checks questions. Only the author chooses, and nobody is an answer. */
+export const moderatorOf = <V extends Pick<Profile, "id" | "model">>(
   voices: V[],
   chosen: string,
-  answering: string[],
-): V | undefined {
-  const ready = voices.filter((v) => v.model);
-  const members = ready.filter((v) => answering.includes(v.id));
-  return (
-    ready.find((v) => v.id === chosen) ??
-    members.find((v) => !isCli(v.provider)) ??
-    members[0] ??
-    ready.find((v) => v.provider === "practice")
-  );
-}
+) => voices.find((v) => v.model && v.id === chosen);
+/** What an app starts with, so ticking a box is enough to use it. */
+export const starters: Partial<Record<string, string>> = {
+  claude: "sonnet",
+  codex: "gpt-6-luna",
+};
 
 /** What the author looks like. Without an image it is a pattern. */
 export interface Portrait {

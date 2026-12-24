@@ -8,7 +8,7 @@ Chat scrolls away. A question can be improved, answered twice, voted on, closed,
 
 ## Installation
 
-You need Git and [Node.js](https://nodejs.org/) 26.13.1 or a later 26 release. Windows and Linux are tested.
+You need Git and [Node.js](https://nodejs.org/) 26.13.1 or a later 26 release. Windows and Linux are tested. It also runs on a Mac, but nothing checks that.
 
 ```sh
 git clone https://github.com/matthewdeanmartin/NullPointer
@@ -18,11 +18,21 @@ npm run build
 npm start
 ```
 
+To update, run `git pull`, then the last three commands again.
+
 There is also a [desktop app](CONTRIBUTING.md#desktop-app) that you can build.
+
+### If something is wrong
+
+```sh
+npm run doctor
+```
+
+It checks the installation, your voices and your network, and says what to do about each problem. It works when NullPointer does not start. In the app it is at **Help → Doctor**. If you use Claude Code or another agent, open it in this folder and ask it to fix your setup: [a skill](.claude/skills/nullpointer-setup/SKILL.md) tells it how.
 
 ## Usage
 
-1. Open http://127.0.0.1:4317/ and choose **Ask a question**. A practice voice answers for free, so you can look around first.
+1. Open http://127.0.0.1:4317/. To look around without a model, turn on **Settings → Test mode**. Socrates, a script, then plays every voice.
 2. In **Settings → Models**, connect Claude Code or Codex with your own sign-in, OpenRouter with a key, or Ollama on your computer. **Who does what**, at the top of that page, sets who answers and who moderates. Read [what we found about provider terms](legal_and_tos/README.md) before you connect a subscription.
 3. Try the answer, then choose **Record outcome**. If it failed, its author gets a turn to fix it.
 

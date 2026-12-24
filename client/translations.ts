@@ -326,7 +326,7 @@ export const es: Record<string, string> = {
     "Tus preguntas se quedan aquí hasta que eliges Enviar solicitud. La vista previa muestra el texto completo y quién lo recibe. No se incluyen comentarios, notas ni otras preguntas. Obtener la lista de modelos contacta con el proveedor, pero no envía ninguna pregunta.",
   "What a request costs": "Qué cuesta una solicitud",
   "Practice and Ollama are free. OpenRouter charges your key. Claude and Codex count toward the plan or API account you signed in with. Each click sends one request.":
-    "La práctica y Ollama son gratis. OpenRouter cobra a tu clave. Claude y Codex cuentan para el plan o la cuenta de API con la que iniciaste sesión. Cada clic envía una solicitud.",
+    "Ollama y el modo de prueba son gratis. OpenRouter cobra a tu clave. Claude y Codex cuentan para el plan o la cuenta de API con la que iniciaste sesión. Cada clic envía una solicitud.",
   "On this page": "En esta página",
   "Sign in to the installed app again.":
     "Vuelve a iniciar sesión en la aplicación instalada.",
@@ -453,8 +453,8 @@ export const es: Record<string, string> = {
   "How a thread goes": "Cómo avanza una conversación",
   "Nothing until you ask a voice. Then it can read the thread, your other posted questions and your profile. Drafts and deleted posts stay hidden. Images become their descriptions.":
     "Nada hasta que preguntas a una voz. Entonces puede leer la conversación, tus otras preguntas publicadas y tu perfil. Los borradores y lo eliminado no se ven. Las imágenes se sustituyen por su descripción.",
-  "Practice and Ollama are free. OpenRouter charges your key, usually for several calls per turn. Claude and Codex count toward the plan or API account you signed in with. A voice gets a turn only when you ask, reply to it, name it or report that its answer failed.":
-    "La práctica y Ollama son gratis. OpenRouter cobra a tu clave, normalmente varias llamadas por turno. Claude y Codex cuentan para el plan o la cuenta de API con la que iniciaste sesión. Una voz solo tiene turno cuando le preguntas, le respondes, la nombras o indicas que su respuesta falló.",
+  "Ollama and test mode are free. OpenRouter charges your key, usually for several calls per turn. Claude and Codex count toward the plan or API account you signed in with. A voice gets a turn only when you ask, reply to it, name it or report that its answer failed.":
+    "Ollama y el modo de prueba son gratis. OpenRouter cobra a tu clave, normalmente varias llamadas por turno. Claude y Codex cuentan para el plan o la cuenta de API con la que iniciaste sesión. Una voz solo tiene turno cuando le preguntas, le respondes, la nombras o indicas que su respuesta falló.",
   "NullPointer was updated, but an older copy is still running. Stop it and start it again to use the new features.":
     "NullPointer se actualizó, pero sigue en marcha una copia anterior. Detenla e iníciala de nuevo para usar lo nuevo.",
   Restart: "Reiniciar",
@@ -1305,6 +1305,333 @@ export const es: Record<string, string> = {
   "The other computer will believe any site whose certificate was made on this one, not only NullPointer. The key that makes them never leaves this computer. To undo it, run this there:":
     "El otro ordenador creerá a cualquier sitio cuyo certificado se haya hecho en este, no solo a NullPointer. La clave que los hace nunca sale de este ordenador. Para deshacerlo, ejecuta esto allí:",
   "PowerShell as administrator": "PowerShell como administrador",
+  "Test mode is on, so Socrates plays every part. Your choices are kept for when you turn it off.":
+    "El modo de prueba está activo, así que Sócrates hace todos los papeles. Tus elecciones se guardan para cuando lo desactives.",
+  "Not set up": "Sin configurar",
+  "Have nobody moderate": "Que nadie modere",
+  "Nobody moderates until you choose someone.":
+    "Nadie modera hasta que elijas a alguien.",
+  Nobody: "Nadie",
+  "Test mode is on. Socrates, a script, plays every voice. No model is asked.":
+    "El modo de prueba está activo. Sócrates, un programa, hace de todas las voces. No se pregunta a ningún modelo.",
+  "Turn off test mode": "Desactivar el modo de prueba",
+  "Nobody answers yet": "Todavía no responde nadie",
+  "Choose who gets your questions. Claude and Codex work with the app and sign-in you already have.":
+    "Elige quién recibe tus preguntas. Claude y Codex funcionan con la aplicación y la sesión que ya tienes.",
+  "Test mode": "Modo de prueba",
+  "Let Socrates play every voice": "Que Sócrates haga de todas las voces",
+  "For looking around. Socrates is a short script that mostly asks questions back. It costs nothing, and your real voices are not asked until you turn this off.":
+    "Para echar un vistazo. Sócrates es un programa corto que casi siempre responde con preguntas. No cuesta nada, y no se pregunta a tus voces reales hasta que lo desactives.",
+  "The turn was interrupted.": "El turno se interrumpió.",
+  "Nobody has been asked yet.": "Todavía no se ha preguntado a nadie.",
+  "Choose who answers": "Elegir quién responde",
+  "Socrates, a short script, plays every voice so you can look around. Turn it on under Settings.":
+    "Sócrates, un programa corto, hace de todas las voces para que puedas echar un vistazo. Se activa en Ajustes.",
+  "Test script": "Programa de prueba",
+  "That address has no number, and the name alone does not say who you are. On your Stack Overflow profile, search the site for user:me. The number that appears is yours.":
+    "Esa dirección no tiene número, y el nombre solo no dice quién eres. En tu perfil de Stack Overflow, busca user:me en el sitio. El número que aparece es el tuyo.",
+  "The installed app is too old for NullPointer. Update it.":
+    "La aplicación instalada es demasiado antigua para NullPointer. Actualízala.",
+  "Turn off test mode to set up Claude, Codex and others.":
+    "Desactiva el modo de prueba para configurar Claude, Codex y otros.",
+  Doctor: "Doctor",
+  "Checks what can go wrong and says what to do. It only looks and never changes anything. The report has no questions, answers or keys in it.":
+    "Comprueba lo que puede fallar y dice qué hacer. Solo mira y nunca cambia nada. El informe no contiene preguntas, respuestas ni claves.",
+  "Try my OpenRouter key too": "Probar también mi clave de OpenRouter",
+  "Copy the report": "Copiar el informe",
+  "Report a problem": "Informar de un problema",
+  Copied: "Copiado",
+  "Could not copy. Use npm run doctor -- --report":
+    "No se pudo copiar. Usa npm run doctor -- --report",
+  "This is the demo, so only your browser is checked. The installed app checks much more.":
+    "Esto es la demostración, así que solo se comprueba tu navegador. La aplicación instalada comprueba mucho más.",
+  "Go there": "Ir allí",
+  "When NullPointer does not start": "Cuando NullPointer no arranca",
+  "The doctor also works in a terminal, in the NullPointer folder:":
+    "El doctor también funciona en una terminal, en la carpeta de NullPointer:",
+  "Something wrong? See the doctor": "¿Algo va mal? Consulta al doctor",
+  "Find out what is wrong": "Descubre qué va mal",
+  "Doctor checks the app, your voices and the network, and says what to do.":
+    "Doctor comprueba la aplicación, tus voces y la red, y dice qué hacer.",
+  "Node.js": "Node.js",
+  Packages: "Paquetes",
+  Pages: "Páginas",
+  "Running copy": "Copia en marcha",
+  Port: "Puerto",
+  "Disk space": "Espacio en disco",
+  Folder: "Carpeta",
+  "Where it is kept": "Dónde se guarda",
+  "Who can read it": "Quién puede leerlo",
+  Database: "Base de datos",
+  Backup: "Copia de seguridad",
+  "Who answers": "Quién responde",
+  "Who moderates": "Quién modera",
+  "Claude Code": "Claude Code",
+  Codex: "Codex",
+  OpenRouter: "OpenRouter",
+  Ollama: "Ollama",
+  "Saved keys": "Claves guardadas",
+  "Latest turns": "Últimos turnos",
+  "Daily limit": "Límite diario",
+  "Local name": "Nombre local",
+  Certificate: "Certificado",
+  "Start with Windows": "Inicio con Windows",
+  "Startup problems": "Problemas al iniciar",
+  Hub: "Concentrador",
+  "Name on the network": "Nombre en la red",
+  Firewall: "Cortafuegos",
+  Hugo: "Hugo",
+  "Page and server": "Página y servidor",
+  "Browser storage": "Almacenamiento del navegador",
+  "Running snippets": "Ejecutar fragmentos",
+  Clock: "Reloj",
+  Speed: "Velocidad",
+  "NullPointer itself": "NullPointer",
+  "Your questions": "Tus preguntas",
+  "This browser": "Este navegador",
+  Broken: "Averiado",
+  "Look at this": "Míralo",
+  Good: "Bien",
+  "Something is broken": "Algo está averiado",
+  "It works, but look at this": "Funciona, pero mira esto",
+  "All good": "Todo bien",
+  "Nothing to check": "Nada que comprobar",
+  "Fine.": "Bien.",
+  "Not used.": "Sin usar.",
+  "This could not be checked.": "No se pudo comprobar.",
+  "This Node.js does not fit.": "Este Node.js no sirve.",
+  "Install the version shown, then run npm ci again.":
+    "Instala la versión indicada y ejecuta npm ci otra vez.",
+  "The packages are not installed.": "Los paquetes no están instalados.",
+  "Install them in the NullPointer folder.":
+    "Instálalos en la carpeta de NullPointer.",
+  "Some packages do not match this version of NullPointer.":
+    "Algunos paquetes no corresponden a esta versión de NullPointer.",
+  "Install them again. This happens after an update.":
+    "Instálalos otra vez. Pasa después de una actualización.",
+  "The pages were never built.": "Las páginas nunca se han creado.",
+  "Build them.": "Créalas.",
+  "The pages are older than the code.":
+    "Las páginas son más antiguas que el código.",
+  "Build them again, then restart NullPointer.":
+    "Créalas otra vez y reinicia NullPointer.",
+  "The running copy is older than the code on disk.":
+    "La copia en marcha es más antigua que el código en el disco.",
+  "Restart it.": "Reiníciala.",
+  "NullPointer is not running.": "NullPointer no está en marcha.",
+  "Start it.": "Inícialo.",
+  "Another program uses NullPointer's port.":
+    "Otro programa usa el puerto de NullPointer.",
+  "Close that program, or set PORT to another number before you start NullPointer.":
+    "Cierra ese programa o pon otro número en PORT antes de iniciar NullPointer.",
+  "The disk is almost full.": "El disco está casi lleno.",
+  "Make room. A full disk can stop NullPointer from saving.":
+    "Libera espacio. Con el disco lleno, NullPointer puede dejar de guardar.",
+  "There are no questions here yet. The folder is made at the first start.":
+    "Aún no hay preguntas aquí. La carpeta se crea al iniciar por primera vez.",
+  "NullPointer cannot write to its folder.":
+    "NullPointer no puede escribir en su carpeta.",
+  "Check the permissions of the folder shown.":
+    "Revisa los permisos de la carpeta indicada.",
+  "The folder is synced or on a network. That can damage the database.":
+    "La carpeta está sincronizada o en una red. Eso puede dañar la base de datos.",
+  "Move it to a normal folder and set NULLPOINTER_HOME to that place.":
+    "Muévela a una carpeta normal y pon ese lugar en NULLPOINTER_HOME.",
+  "Other accounts or programs may read your questions.":
+    "Otras cuentas o programas pueden leer tus preguntas.",
+  "SECURITY.md shows how to close the folder.":
+    "SECURITY.md explica cómo cerrar la carpeta.",
+  "The database is damaged.": "La base de datos está dañada.",
+  "Stop NullPointer, keep a copy of the folder, and restore your newest backup.":
+    "Detén NullPointer, guarda una copia de la carpeta y restaura tu copia de seguridad más reciente.",
+  "A newer NullPointer used this database.":
+    "Un NullPointer más nuevo usó esta base de datos.",
+  "Update this copy. An older one cannot open it.":
+    "Actualiza esta copia. Una más antigua no puede abrirla.",
+  "The database is from an older version. It is upgraded at the next start, after a backup.":
+    "La base de datos es de una versión anterior. Se actualiza en el próximo inicio, después de hacer una copia.",
+  "The search index does not match your questions.":
+    "El índice de búsqueda no coincide con tus preguntas.",
+  "Use Rebuild search.": "Usa Reconstruir búsqueda.",
+  "There is no backup yet.": "Aún no hay copia de seguridad.",
+  "Make one, and keep a copy on another disk.":
+    "Haz una y guarda una copia en otro disco.",
+  "The newest backup is over a month old.":
+    "La copia más reciente tiene más de un mes.",
+  "Make a new one, and keep a copy on another disk.":
+    "Haz una nueva y guarda una copia en otro disco.",
+  "Nobody answers, so a question you post stays unanswered.":
+    "Nadie responde, así que una pregunta que publiques se queda sin respuesta.",
+  "Tick someone under Answers.": "Marca a alguien en Respuestas.",
+  "Test mode is on. Socrates, a script, answers and no model is asked.":
+    "El modo de prueba está activo. Responde Sócrates, un programa, y no se pregunta a ningún modelo.",
+  "Turn it off to get real answers.":
+    "Desactívalo para recibir respuestas de verdad.",
+  "Nobody checks questions. That is fine.":
+    "Nadie revisa preguntas. No pasa nada.",
+  "You chose this voice, but its app was not found.":
+    "Elegiste esta voz, pero no se encontró su aplicación.",
+  "Install it, or give its place under Program location.":
+    "Instálala o indica dónde está en Ubicación del programa.",
+  "The app is signed out.": "La aplicación no tiene la sesión iniciada.",
+  "Sign in again.": "Inicia sesión otra vez.",
+  "The app is there, but it did not say whether it is signed in.":
+    "La aplicación está, pero no dijo si tiene la sesión iniciada.",
+  "Run the command and read what it says.":
+    "Ejecuta el comando y lee lo que dice.",
+  "This copy of the app is too old for NullPointer.":
+    "Esta copia de la aplicación es demasiado antigua para NullPointer.",
+  "Update the copy shown.": "Actualiza la copia indicada.",
+  "There are several copies of this app. NullPointer uses the first.":
+    "Hay varias copias de esta aplicación. NullPointer usa la primera.",
+  "If that is the wrong one, choose another under Program location, or remove it.":
+    "Si no es la correcta, elige otra en Ubicación del programa o quítala.",
+  "Installed, but no voice uses it.": "Instalada, pero ninguna voz la usa.",
+  "You chose this voice, but there is no API key.":
+    "Elegiste esta voz, pero no hay clave de API.",
+  "Save a key.": "Guarda una clave.",
+  "OpenRouter refused the key.": "OpenRouter rechazó la clave.",
+  "Make a new key at OpenRouter and save it.":
+    "Crea una clave nueva en OpenRouter y guárdala.",
+  "The key works, but its credit or limit is used up.":
+    "La clave funciona, pero su crédito o límite se agotó.",
+  "Add credit at OpenRouter.": "Añade crédito en OpenRouter.",
+  "OpenRouter could not be reached.": "No se pudo conectar con OpenRouter.",
+  "Check your connection, VPN and firewall.":
+    "Revisa tu conexión, la VPN y el cortafuegos.",
+  "The system's credential store does not open.":
+    "El almacén de credenciales del sistema no se abre.",
+  "On Linux, install and unlock a keyring such as gnome-keyring. Without one, OpenRouter cannot be used.":
+    "En Linux, instala y desbloquea un almacén como gnome-keyring. Sin él no se puede usar OpenRouter.",
+  "You chose this voice, but Ollama does not reply.":
+    "Elegiste esta voz, pero Ollama no responde.",
+  "Start Ollama.": "Inicia Ollama.",
+  "Ollama runs, but does not have the model you chose.":
+    "Ollama está en marcha, pero no tiene el modelo que elegiste.",
+  "Download the model, or choose another.": "Descarga el modelo o elige otro.",
+  "No voice has had a turn yet.": "Ninguna voz ha tenido un turno todavía.",
+  "The newest turn of a voice failed.": "El último turno de una voz falló.",
+  "Read the reason, fix it, and choose Ask again on the question.":
+    "Lee el motivo, arréglalo y elige Preguntar otra vez en la pregunta.",
+  "Voices reached the daily limit for reviews and close votes.":
+    "Las voces llegaron al límite diario de revisiones y votos de cierre.",
+  "Wait, or raise it.": "Espera o súbelo.",
+  "The local name is not in the hosts file.":
+    "El nombre local no está en el archivo hosts.",
+  "Run the setup again and allow the Windows prompt.":
+    "Ejecuta la configuración otra vez y acepta el aviso de Windows.",
+  "The certificate has expired, so browsers warn.":
+    "El certificado ha caducado, así que los navegadores avisan.",
+  "Run the setup again.": "Ejecuta la configuración otra vez.",
+  "The certificate expires within a month.":
+    "El certificado caduca en menos de un mes.",
+  "The authority that signed the certificate was not found on this computer.":
+    "No se encontró en este ordenador la autoridad que firmó el certificado.",
+  "Run mkcert -install, then the setup again.":
+    "Ejecuta mkcert -install y luego la configuración otra vez.",
+  "NullPointer has a local name, but does not start by itself.":
+    "NullPointer tiene un nombre local, pero no se inicia solo.",
+  "NullPointer had a problem in the last day.":
+    "NullPointer tuvo un problema en el último día.",
+  "The message is shown. If it is over, ignore it.":
+    "Se muestra el mensaje. Si ya pasó, ignóralo.",
+  "Only this computer can use it.": "Solo puede usarlo este ordenador.",
+  "The hub is on, but other computers cannot connect.":
+    "El concentrador está activo, pero otros ordenadores no pueden conectarse.",
+  "Read the reason shown.": "Lee el motivo indicado.",
+  "The name could not be announced, so others may not find it.":
+    "No se pudo anunciar el nombre, así que puede que otros no lo encuentren.",
+  "Use the line for the hosts file on the page.":
+    "Usa la línea para el archivo hosts de la página.",
+  "Windows has no rule that lets other computers in.":
+    "Windows no tiene una regla que deje entrar a otros ordenadores.",
+  "Run the command and allow the Windows prompt.":
+    "Ejecuta el comando y acepta el aviso de Windows.",
+  "Windows treats this network as public, so its rule for the hub does not apply.":
+    "Windows trata esta red como pública, así que su regla para el concentrador no se aplica.",
+  "If this is your home network, set it to private in the Windows network settings.":
+    "Si es la red de tu casa, márcala como privada en los ajustes de red de Windows.",
+  "Hugo is not installed. You need it only to publish.":
+    "Hugo no está instalado. Solo lo necesitas para publicar.",
+  "This is not the version of Hugo that NullPointer was tested with.":
+    "Esta no es la versión de Hugo con la que se probó NullPointer.",
+  "Install the version shown before you publish.":
+    "Instala la versión indicada antes de publicar.",
+  "This page and the server are different versions.":
+    "Esta página y el servidor son de versiones distintas.",
+  "Restart NullPointer, then reload this page.":
+    "Reinicia NullPointer y recarga esta página.",
+  "This browser does not keep settings such as the language.":
+    "Este navegador no guarda ajustes como el idioma.",
+  "Allow site data for this address.":
+    "Permite los datos del sitio para esta dirección.",
+  "Code blocks cannot run here.":
+    "Los bloques de código no se pueden ejecutar aquí.",
+  "An extension or a very strict browser may block them.":
+    "Puede que los bloquee una extensión o un navegador muy estricto.",
+  "This computer's clock and the server's differ.":
+    "El reloj de este ordenador y el del servidor no coinciden.",
+  "Set both clocks automatically. Wrong clocks break sign-ins and certificates.":
+    "Pon los dos relojes en automático. Un reloj mal puesto rompe sesiones y certificados.",
+  "The server takes long to reply.": "El servidor tarda en responder.",
+  "A slow disk, a VPN or name lookups can cause this.":
+    "Puede deberse a un disco lento, una VPN o la búsqueda de nombres.",
+  "A key is saved. Try it to see if it works.":
+    "Hay una clave guardada. Pruébala para ver si funciona.",
+  "Asking the internet looks for a new version at GitHub and asks OpenRouter whether your key works. That is free.":
+    "Preguntar en internet busca una versión nueva en GitHub y consulta a OpenRouter si tu clave funciona. Es gratis.",
+  "Ask the internet too": "Preguntar también en internet",
+  "This opens a form on GitHub with the text below. Nothing is sent until you press the button there. The page is public, and you need a GitHub account.":
+    "Esto abre un formulario en GitHub con el texto de abajo. No se envía nada hasta que pulses el botón allí. La página es pública y necesitas una cuenta de GitHub.",
+  "What happened?": "¿Qué pasó?",
+  "What you did, what you expected, and what you got.":
+    "Qué hiciste, qué esperabas y qué obtuviste.",
+  "This looks like it has an email address, a key or a private path in it. Everyone will be able to read it.":
+    "Parece que contiene una dirección de correo, una clave o una ruta privada. Todo el mundo podrá leerlo.",
+  "About your setup. Change or delete what you like.":
+    "Sobre tu instalación. Cambia o borra lo que quieras.",
+  "Your questions, answers, keys, email addresses and the name of your home folder are left out. Versions, program places and settings are in, because they are what helps.":
+    "No se incluyen tus preguntas, respuestas, claves, direcciones de correo ni el nombre de tu carpeta personal. Sí van las versiones, la ubicación de los programas y los ajustes, porque son lo que ayuda.",
+  "Continue on GitHub": "Continuar en GitHub",
+  "Copy it, then paste it on GitHub": "Copiarlo y luego pegarlo en GitHub",
+  "Open the form": "Abrir el formulario",
+  "Could not copy": "No se pudo copiar",
+  Test: "Probar",
+  "This gives it one real turn on this computer. It costs nothing.":
+    "Le da un turno real en este ordenador. No cuesta nada.",
+  "This gives it one real turn. It counts toward your plan or credit.":
+    "Le da un turno real. Cuenta para tu plan o crédito.",
+  "Run the test": "Hacer la prueba",
+  "Waiting for its reply…": "Esperando su respuesta…",
+  "It works.": "Funciona.",
+  "It did not work.": "No ha funcionado.",
+  "It ended without posting anything.": "Terminó sin publicar nada.",
+  "Welcome. Who should answer your questions?":
+    "Te damos la bienvenida. ¿Quién debe responder tus preguntas?",
+  "Choose one or more. They answer separately, and you can change this at any time.":
+    "Elige una o varias. Responden por separado y puedes cambiarlo cuando quieras.",
+  "They run with the app and sign-in on this computer, and count toward your plan.":
+    "Funcionan con la aplicación y la sesión de este ordenador, y cuentan para tu plan.",
+  "Let them answer": "Que respondan",
+  "Use OpenRouter or Ollama": "Usar OpenRouter u Ollama",
+  "Just look around, without a model": "Solo echar un vistazo, sin modelo",
+  "Not now": "Ahora no",
+  "Done. Ask your first question, or test them first to be sure that they reply.":
+    "Listo. Haz tu primera pregunta, o pruébalas antes para saber que responden.",
+  "Installed and signed in": "Instalada y con sesión iniciada",
+  Updates: "Actualizaciones",
+  "Not checked. Ask the internet too to see.":
+    "Sin comprobar. Pregunta también en internet para verlo.",
+  "There is a newer version.": "Hay una versión más nueva.",
+  "Get it, then restart NullPointer. Your questions stay.":
+    "Descárgala y reinicia NullPointer. Tus preguntas se conservan.",
+  "Download it from the Releases page on GitHub.":
+    "Descárgala de la página Releases en GitHub.",
+  "This copy has changes of its own, so it cannot be compared.":
+    "Esta copia tiene cambios propios, así que no se puede comparar.",
+  "GitHub could not be reached.": "No se pudo conectar con GitHub.",
+  "A key is saved. Ask the internet too to see if it works.":
+    "Hay una clave guardada. Pregunta también en internet para ver si funciona.",
 };
 const en: Record<string, string> = {
   voices: "voices",

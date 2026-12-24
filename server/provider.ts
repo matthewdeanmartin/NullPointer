@@ -189,7 +189,7 @@ export const generate: Adapter = async (
     const result = {
       choice: 0,
       scores: candidates.map(() => 0),
-      rationale: "Practice judge abstained.",
+      rationale: "The test script does not judge.",
     };
     return { result, usage: { cost: 0 } };
   }

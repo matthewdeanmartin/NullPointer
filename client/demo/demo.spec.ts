@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Thread } from "../../contracts/index.ts";
 import { api, seed } from "./api";
-import { consider, quote } from "./socrates";
+import { consider, quote } from "../../contracts/socrates.ts";
 import { seeds } from "./seed";
 
 const settled = async (q: Thread) => {

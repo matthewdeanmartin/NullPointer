@@ -45,7 +45,7 @@ import {
   voiceBadges,
   type Standings,
 } from "../contracts/reputation.ts";
-import { maxAnswerers, type Message } from "../contracts/roles.ts";
+import { maxAnswerers, starters, type Message } from "../contracts/roles.ts";
 import { wakes } from "../contracts/wake.ts";
 import { api, demo, desktop, outdated, outside, reset, service } from "./api";
 import { Avatar, mine } from "./avatar";
@@ -54,6 +54,9 @@ import { About } from "./person";
 import { Connect } from "./connect";
 import { cache, Connection } from "./connection";
 import { Devices } from "./devices";
+import { Doctor } from "./doctor";
+import { VoiceTrial } from "./trial";
+import { Welcome } from "./welcome";
 import { Editor } from "./editor";
 import { Footer } from "./footer";
 import { InboxMenu, MessageLine, type Mark } from "./inbox";
@@ -112,6 +115,7 @@ const titles: Record<string, string> = {
   inbox: "Inbox",
   publish: "Publish your site",
   connect: "Connect another computer",
+  doctor: "Doctor",
 };
 /** The browser announces the first page itself, but not a move inside the app. */
 let arrived = false;
@@ -153,6 +157,7 @@ type Rendered = {
 @Component({
   selector: "np-workspace",
   imports: [
+    ...[VoiceTrial, Welcome],
     FormsModule,
     ReactiveFormsModule,
     RouterLink,
@@ -164,7 +169,16 @@ type Rendered = {
     Editor,
     Help,
     Moderation,
-    ...[Avatar, Connect, Devices, Footer, InboxMenu, MessageLine, Roles],
+    ...[
+      Avatar,
+      Connect,
+      Devices,
+      Doctor,
+      Footer,
+      InboxMenu,
+      MessageLine,
+      Roles,
+    ],
     ...[Peers, Glossary, Hats, JourneyPage, Programs, Snow],
     Snippets,
     SuggestedEdit,
@@ -189,6 +203,7 @@ export class Workspace {
   /** Listings show plain text, so code fences and Markdown marks are noise. */
   excerpt = (body: string) =>
     body
+      .slice(0, 5000)
       .replace(/^\s*(```|~~~).*$/gm, "")
       .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
       .replace(/[*_`#>]+/g, "")
@@ -398,14 +413,56 @@ export class Workspace {
   }
   /** Where one voice has to be suggested. */
   get lead() {
-    return this.answerers[0] ?? simulator;
+    return this.answerers[0] ?? this.profiles.find((p) => p.model) ?? simulator;
   }
+  /** Who judges, too. */
   get moderator() {
     return this.profiles.find((p) => p.id === this.moderatorId) ?? this.lead;
   }
-  /** Nobody real answers yet. */
-  get pretending() {
-    return this.answerers.every((p) => p.provider === "practice");
+  testing = false;
+  /** Stays for this visit, so choosing someone does not make it vanish. */
+  private greeting = false;
+  private met_ = localStorage.getItem("welcome") === "off";
+  get welcome() {
+    if (demo || this.page || this.met_ || outside()) return false;
+    this.greeting ||=
+      this.loaded() &&
+      !this.testing &&
+      !this.answerers.length &&
+      !this.items.length &&
+      !this.search.term;
+    return this.greeting && !this.testing;
+  }
+  greeted() {
+    this.met_ = true;
+    localStorage.setItem("welcome", "off");
+  }
+  test(on: boolean) {
+    void this.work(async () => {
+      await api("settings", { testing: on });
+      await loadSettings();
+      this.account(await api("account"));
+    });
+  }
+  /** The newest turn of each voice that was asked to answer. */
+  get turnsHere() {
+    const seen = new Set<string>();
+    return this.current()!.runs.filter((r) => {
+      const who = r.persona?.id;
+      if (r.purpose !== "turn" || (r.role ?? "member") !== "member" || !who)
+        return false;
+      return !seen.has(who) && !!seen.add(who);
+    });
+  }
+  /** Posted, open, and nobody has been asked. Without a word it looks broken. */
+  get unasked() {
+    const q = this.current()!;
+    return (
+      !q.closed &&
+      !q.duplicate &&
+      !this.turnsHere.length &&
+      !q.posts.some((p) => !p.deleted)
+    );
   }
   config: Profile = { ...simulator };
   custom = false;
@@ -532,7 +589,11 @@ export class Workspace {
   fit(bot: string) {
     const own = this.tagged[bot] ?? {};
     return this.current()!
-      .tags.map((tag) => ({ tag, n: own[tag] ?? 0 }))
+      .tags.map((tag) => ({
+        tag,
+        // Every object has a "constructor", and so may a question's tags.
+        n: Object.hasOwn(own, tag) ? own[tag]! : 0,
+      }))
       .filter((f) => f.n)
       .sort((a, b) => b.n - a.n);
   }
@@ -562,7 +623,7 @@ export class Workspace {
   }
   providerName(p: Profile["provider"]) {
     return {
-      practice: "Practice",
+      practice: "Test script",
       openrouter: "OpenRouter",
       ollama: "Ollama",
       claude: "Claude",
@@ -581,14 +642,13 @@ export class Workspace {
   fillModel() {
     if (this.config.model) return;
     this.config.model =
-      { claude: "sonnet", codex: "gpt-6-luna", openrouter: defaultModel }[
+      { ...starters, openrouter: defaultModel }[
         this.config.provider as string
       ] ?? "";
     if (this.config.provider === "openrouter")
       this.config.route = hostFor(this.config.model);
   }
   mode(p: Profile) {
-    if (p.id === "practice") return this.t("Practice · offline");
     if (p.provider === "practice") return p.name;
     const provider = this.providerName(p.provider);
     return p.name === provider
@@ -600,6 +660,7 @@ export class Workspace {
     this.profiles = data.profiles;
     this.answering = data.answering;
     this.moderatorId = data.moderator;
+    this.testing = !!data.testing;
     if (data.portrait) mine.set(data.portrait);
     this.stats = data.stats;
     this.reputation = data.reputation;
@@ -629,7 +690,7 @@ export class Workspace {
         : []),
     ];
   }
-  /** Ticked for a voice that is new here, or while only Practice answers. */
+  /** Ticked for a voice that is new here, or while nobody answers. */
   joins = true;
   configure(p: Profile, duplicate = false) {
     this.config = { ...p };
@@ -639,7 +700,10 @@ export class Workspace {
       this.config.card = "";
     }
     this.joins =
-      duplicate || !p.model || this.pretending || this.answering.includes(p.id);
+      duplicate ||
+      !p.model ||
+      !this.answerers.length ||
+      this.answering.includes(p.id);
     this.fillModel();
     this.custom = this.config.id !== this.config.provider;
     this.models = [];
@@ -779,7 +843,9 @@ export class Workspace {
         if (this.page === "settings") {
           const wanted =
             this.route.snapshot.queryParamMap.get("model") ??
-            (this.pretending ? "claude" : this.lead.provider);
+            (this.answerers.length && !this.testing
+              ? this.lead.provider
+              : "claude");
           const profile = this.profiles.find((p) => p.id === wanted);
           if (profile) this.configure(profile);
         }

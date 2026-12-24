@@ -25,9 +25,9 @@ import { profile } from "./profile.ts";
 export const siteName = "nullpointer.local";
 /** Its own loopback address, so port 443 does not clash with other local sites. */
 export const siteAddress = "127.0.0.3";
-export const tlsFiles = () => ({
-  cert: join(profile(), "tls", "cert.pem"),
-  key: join(profile(), "tls", "key.pem"),
+export const tlsFiles = (dir = profile()) => ({
+  cert: join(dir, "tls", "cert.pem"),
+  key: join(dir, "tls", "key.pem"),
 });
 const task = "NullPointer";
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -44,7 +44,7 @@ export const mapped = (text: string) =>
     );
   });
 const isMapped = () => mapped(readFileSync(hosts, "utf8"));
-const open = (port: number, host = "127.0.0.1") =>
+export const listens = (port: number, host = "127.0.0.1") =>
   new Promise<boolean>((done) => {
     const s = connect({ port, host, timeout: 1000 });
     s.once("connect", () => (s.destroy(), done(true)));
@@ -53,7 +53,7 @@ const open = (port: number, host = "127.0.0.1") =>
   });
 async function until(want: boolean, seconds: number) {
   for (let i = 0; i < seconds * 4; i++) {
-    if ((await open(4317)) === want) return true;
+    if ((await listens(4317)) === want) return true;
     await new Promise((r) => setTimeout(r, 250));
   }
   return false;
@@ -116,20 +116,20 @@ const elevated = (step: string) =>
   powershell(
     `Start-Process -Wait -WindowStyle Hidden -Verb RunAs -FilePath ${quoted(process.execPath)} -ArgumentList ${quoted(`"${self}" ${step}`)}`,
   );
-const rule = "NullPointerHub";
+export const ruleName = "NullPointerHub";
 /** Lets in this program, on this port, from the home network. No port closes it. */
 export const firewall = (node: string, port?: number) =>
-  `Remove-NetFirewallRule -Name ${rule},${rule}Name -ErrorAction SilentlyContinue` +
+  `Remove-NetFirewallRule -Name ${ruleName},${ruleName}Name -ErrorAction SilentlyContinue` +
   (port
     ? // The second one lets others ask for the name.
-      `; New-NetFirewallRule -Name ${rule}Name -DisplayName 'NullPointer hub name (mDNS)' -Direction Inbound -Action Allow -Protocol UDP -LocalPort 5353 -RemoteAddress LocalSubnet -Profile Private -Program ${quoted(node)} | Out-Null; New-NetFirewallRule -Name ${rule} -DisplayName 'NullPointer hub' -Direction Inbound -Action Allow -Protocol TCP -LocalPort ${port} -RemoteAddress LocalSubnet -Profile Private -Program ${quoted(node)} | Out-Null`
+      `; New-NetFirewallRule -Name ${ruleName}Name -DisplayName 'NullPointer hub name (mDNS)' -Direction Inbound -Action Allow -Protocol UDP -LocalPort 5353 -RemoteAddress LocalSubnet -Profile Private -Program ${quoted(node)} | Out-Null; New-NetFirewallRule -Name ${ruleName} -DisplayName 'NullPointer hub' -Direction Inbound -Action Allow -Protocol TCP -LocalPort ${port} -RemoteAddress LocalSubnet -Profile Private -Program ${quoted(node)} | Out-Null`
     : "");
 const allowed = () =>
   spawnSync(
     "powershell.exe",
     [
       ...["-NoProfile", "-Command"],
-      `if (Get-NetFirewallRule -Name ${rule} -ErrorAction SilentlyContinue) { exit 0 } else { exit 1 }`,
+      `if (Get-NetFirewallRule -Name ${ruleName} -ErrorAction SilentlyContinue) { exit 0 } else { exit 1 }`,
     ],
     { windowsHide: true },
   ).status === 0;
@@ -177,10 +177,10 @@ async function status() {
     "At sign-in  ",
     schtasks("/Query", "/TN", task).status ? "no" : "yes",
   );
-  console.log("Running     ", (await open(4317)) ? "yes" : "no");
+  console.log("Running     ", (await listens(4317)) ? "yes" : "no");
   console.log(
     "HTTPS       ",
-    (await open(443, siteAddress)) ? `https://${siteName}/` : "no",
+    (await listens(443, siteAddress)) ? `https://${siteName}/` : "no",
   );
   const settings = readHub(profile());
   const address = settings && addressOf(settings);
@@ -190,7 +190,7 @@ async function status() {
       ? "off"
       : !address
         ? `waiting for ${settings.network}`
-        : `${(await open(settings.port, address)) ? "on" : "NOT LISTENING"} at ${address}:${settings.port}`,
+        : `${(await listens(settings.port, address)) ? "on" : "NOT LISTENING"} at ${address}:${settings.port}`,
   );
 }
 async function share(args: string[]) {

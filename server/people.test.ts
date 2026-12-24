@@ -94,9 +94,66 @@ describe("reading public profiles", () => {
       tags: [{ name: "python", score: 340, answers: 51 }],
     });
     expect(person.parse({ ...nobody, ...found })).toBeTruthy();
+    expect(words("&constructor; &amp;")).toBe("&constructor; &");
     expect(words("&#99999999999; &unknown; <script>x</script>")).toBe(
       "&#99999999999; &unknown; x",
     );
+  });
+  it("finds the number behind a name or a Stack Exchange address", async () => {
+    const link = (path: string) => "https://stackoverflow.com/users/" + path;
+    const asked = site({
+      "inname=ada%20example": [
+        200,
+        {
+          items: [
+            { user_id: 8, link: link("8/ada-example-jr") },
+            { user_id: 7, link: link("7/ada-example") },
+          ],
+        },
+      ],
+      "inname=sam": [
+        200,
+        {
+          items: [
+            { user_id: 1, link: link("1/sam") },
+            { user_id: 2, link: link("2/sam") },
+          ],
+        },
+      ],
+      "/users/900/associated": [
+        200,
+        {
+          items: [
+            { site_url: "https://superuser.com", user_id: 3 },
+            { site_url: "https://stackoverflow.com", user_id: 7 },
+          ],
+        },
+      ],
+      "/top-tags": [200, { items: [] }],
+      "/users/7?": [
+        200,
+        {
+          items: [
+            {
+              ...{ user_id: 7, display_name: "Ada", reputation: 1 },
+              badge_counts: { gold: 0, silver: 0, bronze: 0 },
+              creation_date: 1_220_000_000,
+            },
+          ],
+        },
+      ],
+    });
+    for (const who of [
+      ...["https://stackoverflow.com/users/ada-example", "user:7"],
+      "https://stackexchange.com/users/900/ada-example",
+      "stackoverflow.com/users/7/ada-example",
+    ])
+      expect((await lookUp("stackoverflow", who)).stackoverflow!.id).toBe(7);
+    // Two people have this one, and a guess could import a stranger.
+    await expect(
+      lookUp("stackoverflow", "https://stackoverflow.com/users/sam"),
+    ).rejects.toThrow("user:me");
+    expect(asked.length).toBeGreaterThan(8);
   });
   it("explains what went wrong, and never asks for a strange address", async () => {
     const asked = site({

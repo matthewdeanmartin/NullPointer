@@ -206,15 +206,21 @@ try {
   passed(`${facts.address} is isolated, version ${facts.session.desktop}`);
 
   await run(`
+    const { session } = await (await fetch("/api/session", { headers: { "x-nullpointer": "start" } })).json();
+    await fetch("/api/settings", { method: "POST", headers: { "x-nullpointer": session, "content-type": "application/json" }, body: '{"testing":true}' });
+    location.reload();
+  `);
+  await shown("Test mode is on");
+  await run(`
     (await button("Ask a question")).click();
     await type("#pointer", "Programming");
     await type("#title", "Why is my nightly export slow?");
-    (await button("Post and ask Practice")).click();
-    await text("Which operation is failing or slow?");
+    (await button("Post and ask Socrates")).click();
+    await text("what number would be fast enough?");
     await type(".comments textarea", "Compression: 60 minutes, I expected 10.");
     await new Promise((r) => setTimeout(r, 200));
     (await button("Comment")).click();
-    await text("It read your comment");
+    await text("You wrote");
   `);
   passed("asks, replies and gets an answer through the pipe");
 
@@ -233,6 +239,17 @@ try {
   assert.equal(image.width, 900);
   assert.equal(image.sent, image.back);
   passed(`stores and shows an image of ${image.sent} bytes`);
+
+  const doctor = await run(`
+    const { session } = await (await fetch("/api/session", { headers: { "x-nullpointer": "start" } })).json();
+    return (await fetch("/api/doctor", { headers: { "x-nullpointer": session } })).json();
+  `);
+  const light = (id: string) =>
+    doctor.checks.find((c: { id: string }) => c.id === id)?.light;
+  assert.equal(light("node"), "green");
+  assert.equal(light("database"), "green");
+  assert.equal(light("packages"), undefined);
+  passed("the doctor finds the app healthy");
 
   await leave();
   const files = readdirSync(env.NULLPOINTER_HOME);

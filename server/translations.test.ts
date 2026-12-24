@@ -2,6 +2,7 @@ import { expect, it } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
 import { es } from "../client/translations.ts";
 import { features } from "../client/features.ts";
+import * as doctor from "../contracts/doctor.ts";
 import { hats, voiceHats } from "../contracts/hats.ts";
 import { closeReasons, kinds } from "../contracts/index.ts";
 import { myBadges, voiceBadges } from "../contracts/reputation.ts";
@@ -44,6 +45,12 @@ it("has Spanish for everything the pages say", () => {
       "utf8",
     ).matchAll(list))
       for (const w of words) if (w) said.add(w);
+  for (const list of ["names", "groups", "lightNames", "heads"] as const)
+    for (const s of Object.values(doctor[list])) said.add(s);
+  for (const [what, todo] of Object.values(doctor.findings) as string[][]) {
+    said.add(what!);
+    if (todo) said.add(todo);
+  }
   for (const s of kinds) said.add(s);
   for (const s of closeReasons) said.add("close-" + s);
   for (const s of questionReasons) said.add("question-" + s);

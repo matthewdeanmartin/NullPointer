@@ -13,6 +13,7 @@
   "scripts": {
     "build": "npm run types && node server/build.ts",
     "start": "node server/start.ts",
+    "doctor": "node server/doctor.mjs",
     "local": "node server/local.ts install",
     "local:status": "node server/local.ts status",
     "local:restart": "node server/local.ts restart",
