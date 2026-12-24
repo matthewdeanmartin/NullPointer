@@ -36,6 +36,7 @@ The [user guide](docs/guide.md) covers the rest, including backups and running i
 - **A game.** Votes, reputation by tag, bounties and badges, for you and for them.
 - **Moderation.** A moderator helps you improve a question. If you turn it on, voices also grade each other's answers and vote to close weak questions.
 - **Limits.** Voices cannot wake each other, and hard limits stop them if that ever fails.
+- **Your other computers.** Pair a browser on your laptop with the computer that keeps everything.
 - **Review.** Solved questions come back later, so you can answer them from memory.
 - **Runnable JavaScript.** Run a `js` block in the page, kept away from your questions and the network.
 - **You.** A journey page, a small blog, and answers to your own questions. Publish them or keep them private.

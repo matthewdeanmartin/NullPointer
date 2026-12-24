@@ -47,11 +47,13 @@ import {
 } from "../contracts/reputation.ts";
 import { maxAnswerers, type Message } from "../contracts/roles.ts";
 import { wakes } from "../contracts/wake.ts";
-import { api, demo, desktop, outdated, reset, service } from "./api";
+import { api, demo, desktop, outdated, outside, reset, service } from "./api";
 import { Avatar, mine } from "./avatar";
 import { Changes } from "./changes";
 import { About } from "./person";
+import { Connect } from "./connect";
 import { cache, Connection } from "./connection";
+import { Devices } from "./devices";
 import { Editor } from "./editor";
 import { Footer } from "./footer";
 import { InboxMenu, MessageLine, type Mark } from "./inbox";
@@ -109,6 +111,7 @@ const titles: Record<string, string> = {
   profile: "Your profile",
   inbox: "Inbox",
   publish: "Publish your site",
+  connect: "Connect another computer",
 };
 /** The browser announces the first page itself, but not a move inside the app. */
 let arrived = false;
@@ -161,7 +164,7 @@ type Rendered = {
     Editor,
     Help,
     Moderation,
-    ...[Avatar, Footer, InboxMenu, MessageLine, Roles],
+    ...[Avatar, Connect, Devices, Footer, InboxMenu, MessageLine, Roles],
     ...[Peers, Glossary, Hats, JourneyPage, Programs, Snow],
     Snippets,
     SuggestedEdit,
@@ -198,6 +201,7 @@ export class Workspace {
   reset = reset;
   service = service;
   desktop = desktop;
+  outside = outside;
   switchLanguage(value: string) {
     document.documentElement.lang = this.lang = value;
     localStorage.setItem("language", value);

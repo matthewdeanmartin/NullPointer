@@ -10,11 +10,11 @@ Only the latest release and the `main` branch get fixes.
 
 ## What NullPointer protects
 
-NullPointer is for one person on their own computer. It keeps questions, answers, notes, images and your profile in a SQLite file in `~/.nullpointer`.
+NullPointer is for one person, on their own computer or on several at home. It keeps questions, answers, notes, images and your profile in a SQLite file in `~/.nullpointer`.
 
 | Threat                                                                 | What stops it                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Another website reads or changes your NullPointer through your browser | The server listens only on this computer. Every request needs a session value that other sites cannot read, and the server rejects foreign `Host` and `Origin` headers. It never sends CORS permission.                                                                                                                                                                                                                                 |
+| Another website reads or changes your NullPointer through your browser | The server listens only on this computer, unless you turn on the [hub](#the-hub). Every request needs a session value that other sites cannot read, and the server rejects foreign `Host` and `Origin` headers. It never sends CORS permission.                                                                                                                                                                                         |
 | Text from a model or an import runs as code                            | Markdown allows no HTML, and the page's policy blocks inline scripts. Remote images are not loaded.                                                                                                                                                                                                                                                                                                                                     |
 | A model reads or changes too much                                      | A voice gets a few NullPointer tools and nothing else. It can read posted questions and your profile. It cannot see drafts, deleted posts or images. It can edit only its own posts. Claude Code and Codex start without file, shell or web tools. In Meta, if you allow it, voices can also read NullPointer's own source: files tracked by git and nothing else. Each turn has its own token, which stops working when the turn ends. |
 | Code that a model tries does damage                                    | `try_js` runs in a separate JavaScript engine inside WebAssembly. It has no files, network, process or modules, 32 MB of memory and one second.                                                                                                                                                                                                                                                                                         |
@@ -34,7 +34,18 @@ NullPointer is for one person on their own computer. It keeps questions, answers
 - **Old copies.** **Delete permanently** does not reach backups, exported sites or Git history. NullPointer also makes a backup before each database upgrade. Delete old `backup-*.sqlite` files yourself.
 - **Unsigned installers.** Windows shows a warning. Check a download with `gh attestation verify FILE --repo matthewdeanmartin/NullPointer`.
 
-NullPointer is not built to be opened to a network. Do not put it behind a proxy or a tunnel. It has no user accounts.
+Do not open NullPointer to the internet, and do not point a proxy or a tunnel at port 4317. Whoever reaches that port is treated as you. For your other computers, use the hub.
+
+## The hub
+
+`npm run local:hub` adds a second listener on one home network, over HTTPS. It is off until you run it. Windows gets firewall rules for that port and for the name (mDNS), for that program, private networks and your own subnet only.
+
+- An unknown browser gets the pairing page and the public certificate, and nothing else.
+- A code comes from **Settings → Other computers** on the computer that runs NullPointer. It works once, for five minutes and five tries.
+- The paired browser keeps a random secret in a cookie that scripts cannot read. The database keeps only a hash. **Revoke** works from the next request.
+- A paired browser can do nearly everything you can, including spending turns of your Claude or Codex plan. It cannot pair others, sign in to an app, choose which program runs, or stop NullPointer.
+- Ports 4317 and 443 on this computer refuse forwarded requests, so a proxy set up there by mistake does not let anyone in. A proxy that hides that it is one would.
+- The other computer has to trust your mkcert authority. Its first visit cannot be verified by the browser, so compare the number on both screens before you install the certificate, and type no code while there is a warning. NullPointer hands out only the public certificate. Never copy `rootCA-key.pem`: whoever has it can pretend to be any website to every computer that trusts it.
 
 ## Check who can read your NullPointer (Windows)
 
@@ -56,7 +67,7 @@ Afterwards, tools that relied on the old permission can no longer read the folde
 
 - Every `/api/` route needs the session. A test calls each one without it.
 - Only `/sandbox.html` may have the looser script policy. It is set in `server/api.ts` and `src-tauri/src/main.rs`, and both have tests.
-- Do not bypass Angular's sanitizer, add CORS headers or listen on anything but loopback.
+- Do not bypass Angular's sanitizer, or add CORS headers. Listen on loopback, except in `server/hub.ts`, where every request has to be paired.
 - Read [the terms findings](legal_and_tos/README.md) before changing how Claude Code or Codex is started.
 - `npm run lint` must pass. It includes type-aware rules for forgotten promises and unhandled cases.
 - CI pins every action to a commit and checks the workflows with zizmor.

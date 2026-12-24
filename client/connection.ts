@@ -9,7 +9,7 @@ import {
 } from "@angular/core";
 import { FormsModule } from "@angular/forms";
 import type { Cli, CliName, Settings } from "../contracts/index.ts";
-import { api } from "./api";
+import { api, outside } from "./api";
 import { translate } from "./translations";
 
 type Login = { running?: CliName; last?: { name: CliName; ok: boolean } };
@@ -70,7 +70,11 @@ export const cache = signal<{ apps: Cli[]; others: string[] } | null>(null);
               {{ a.instructions }}
             </p>
           }
-          @if (a.auth !== "ready") {
+          @if (a.auth !== "ready" && outside()) {
+            <p>
+              {{ t("Sign in on the computer that runs NullPointer.") }}
+            </p>
+          } @else if (a.auth !== "ready") {
             @if (waiting()) {
               <p role="status">
                 {{ t("Finish signing in on the page that opened.") }}
@@ -140,7 +144,7 @@ export const cache = signal<{ apps: Cli[]; others: string[] } | null>(null);
           />
           {{ t("Find installed apps automatically") }}</label
         >
-        <div class="row">
+        <div class="row" [hidden]="outside()">
           <label class="grow"
             >{{ t("Program location")
             }}<input
@@ -170,6 +174,7 @@ export const cache = signal<{ apps: Cli[]; others: string[] } | null>(null);
 export class Connection {
   id = input.required<CliName>();
   lang = input("en");
+  outside = outside;
   t = (key: string) => translate(key, this.lang());
   settings = signal<Settings | null>(null);
   checking = signal(false);

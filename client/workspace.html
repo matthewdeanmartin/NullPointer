@@ -823,7 +823,9 @@
       [worn]="worn"
       [voices]="profiles"
       (wear)="wear($event)"
-    />} @case('help'){<np-help [lang]="lang" />} @case('users'){
+    />} @case('connect'){<np-connect [lang]="lang" />} @case('help'){<np-help
+      [lang]="lang"
+    />} @case('users'){
     <div class="row">
       <h1>{{t('Voices')}}</h1>
       <div class="grow"></div>
@@ -916,6 +918,8 @@
         <h2 id="moderation">{{t('Moderation')}}</h2>
         <np-moderation [lang]="lang" [voices]="profiles" />
         <np-peers [lang]="lang" [voices]="profiles" />
+        <h2 id="devices">{{t('Other computers')}}</h2>
+        <np-devices [lang]="lang" />
         <h2 id="programs">{{t('For programs')}}</h2>
         <np-programs [lang]="lang" />
         <h2 id="fun">{{t('Fun')}}</h2>
@@ -965,7 +969,12 @@
           <h2 id="maintenance">{{t('Maintenance')}}</h2>
           <button (click)="utility('backup')">{{t('Back up database')}}</button>
           <button (click)="utility('rebuild')">{{t('Rebuild search')}}</button>
-          @if(service()){<button (click)="restart()">{{t('Restart')}}</button>
+          @if(outside()){<small
+            >{{t('Restarting and shutting down is done on the computer that runs
+            NullPointer.')}}</small
+          >}@else if(service()){<button (click)="restart()">
+            {{t('Restart')}}
+          </button>
           <small>{{t('NullPointer starts when you sign in to Windows.')}}</small
           >}@else if(desktop()){<small>NullPointer {{desktop()}}</small
           >}@else{<button (click)="utility('shutdown')">

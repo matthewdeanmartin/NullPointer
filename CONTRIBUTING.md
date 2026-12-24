@@ -37,7 +37,7 @@ The Makefile only calls the scripts in `package.json`, so `npm run` works as wel
 
 See [the design plan](spec/plan.md), [storage notes](spec/storage.md) and [the desktop design](spec/desktop.md). Read [the terms findings](legal_and_tos/README.md) before changing a provider or the visual design.
 
-Not planned: accounts, sync, a mobile app, or agents that act by themselves.
+Not planned: accounts, sync, a mobile app, or agents that act by themselves. For several computers, see [the hub and its roadmap](spec/remote_options_roadmap.md).
 
 ## Desktop app
 

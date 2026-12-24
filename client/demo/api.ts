@@ -41,6 +41,8 @@ export const demo: boolean = true;
 export const outdated = signal(false);
 export const service = signal(false);
 export const desktop = signal("");
+export const outside = signal(false);
+export const ready = async () => {};
 
 type Question = Omit<
   Thread,

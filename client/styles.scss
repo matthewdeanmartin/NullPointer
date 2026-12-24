@@ -372,6 +372,18 @@ np-person > .row:not(.profileHead) {
   font-size: 15px;
   padding: 4px 11px;
 }
+.address {
+  font:
+    700 22px ui-monospace,
+    monospace;
+}
+.code {
+  margin: 6px 0;
+  font:
+    700 30px ui-monospace,
+    monospace;
+  letter-spacing: 0.1em;
+}
 .badge {
   padding: 10px 14px;
   border: 1px solid var(--line);

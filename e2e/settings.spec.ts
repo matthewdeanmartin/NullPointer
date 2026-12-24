@@ -39,6 +39,39 @@ for (const colorScheme of ["light", "dark"] as const)
       await accessible(page);
     }
   });
+test("the hub's guide has a certificate, commands and a code", async ({
+  page,
+}) => {
+  // The tests run without a hub, so its part is played.
+  await page.goto("/connect");
+  await expect(page.getByText("npm run local:hub")).toBeVisible();
+  await accessible(page);
+  const hub = {
+    ...{ url: "https://nullpointer.local/", address: "192.168.1.48" },
+    ...{ problem: "", announced: true },
+    trust: { sha256: "AB:CD:EF:01:23:45:67:89:FF", sha1: "A1B2" },
+  };
+  await page.route("**/api/devices", (route) =>
+    route.fulfill({ json: { hub, devices: [] } }),
+  );
+  await page.route("**/api/devices/code", (route) =>
+    route.fulfill({ json: { code: "ABCD-2345" } }),
+  );
+  await page.goto("/settings");
+  await page.getByRole("link", { name: "Connect another computer" }).click();
+  await expect(page.getByText("ABCD EF01 2345 6789")).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Download the certificate" }),
+  ).toHaveAttribute("href", "/nullpointer-home.crt");
+  await expect(page.locator("pre").first()).toContainText("Import-Certificate");
+  await page.getByRole("button", { name: /Ubuntu/ }).click();
+  await expect(page.locator("pre").first()).toContainText("libnss3-tools");
+  await page.getByText("What trusting it means").click();
+  await expect(page.getByText(/-D -n "NullPointer home"/)).toBeVisible();
+  await page.getByRole("button", { name: "Pair a browser" }).click();
+  await expect(page.getByText("ABCD-2345")).toBeVisible();
+  await accessible(page);
+});
 test("OpenRouter starts with a model and only assumes a known host", async ({
   page,
 }) => {

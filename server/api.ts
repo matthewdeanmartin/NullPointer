@@ -1,6 +1,7 @@
 import fastify from "fastify";
 import files from "@fastify/static";
 import { randomUUID } from "node:crypto";
+import type { IncomingHttpHeaders } from "node:http";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import {
@@ -21,6 +22,7 @@ import {
   imageTypes,
   tagName,
   type CliName,
+  type Hub,
   type Profile,
   type RequestSpec,
   type Role,
@@ -57,10 +59,12 @@ import {
   maxAnswerers,
   portraitSources,
 } from "../contracts/roles.ts";
+import { trustPath } from "../contracts/connect.ts";
 import { earnedHats } from "../contracts/hats.ts";
 import { open } from "./open.ts";
 import { rising } from "./rising.ts";
 import { cloned } from "./manual.ts";
+import { cookieName, pairing, pairPage } from "./pairing.ts";
 import { ready } from "./try.ts";
 import { take, turns, type Reason, type Taker } from "./turn.ts";
 import { wakes } from "../contracts/wake.ts";
@@ -76,6 +80,13 @@ import { publish, render, siteSource } from "./site.ts";
 /** Only for the page that runs snippets. The rest of the site never allows this. */
 const snippetPolicy =
   "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob:; worker-src blob:; frame-ancestors 'self'";
+/** What another computer may never do, paired or not. */
+const onlyHere = new Set([
+  ...["/mcp", "/api/shutdown", "/api/restart"],
+  ...["/api/devices", "/api/devices/code", "/api/devices/revoke"],
+  // These start a program and open a page on this computer's screen.
+  ...["/api/cli/login", "/api/cli/cancel"],
+]);
 const action = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("post"),
@@ -133,6 +144,8 @@ export interface Options {
   desktop?: string;
   /** Asks GitHub for nothing by itself. For tests. */
   offline?: boolean;
+  /** The name and port other computers use, and how that is going. */
+  hub?: { host: string; state: () => Hub; trust?: string };
   /** Present when Windows runs the site and can start it again. */
   restart?: () => void;
 }
@@ -147,6 +160,7 @@ export async function api(
     host = "127.0.0.1:" + port,
     site = async () => "http://127.0.0.1:" + port,
     desktop,
+    hub,
     restart,
     offline = false,
   }: Options = {},
@@ -158,9 +172,13 @@ export async function api(
   const voices = turns(s, runs.active, site, taker);
   const login = signIn();
   const session = randomUUID();
+  const devices = pairing(s);
+  /** Requests that came in through the hub's own listener. */
+  const outside = new WeakSet<object>();
   const origins = new Map([
     [host, "http://" + host],
     ...names.map((n) => [n, "https://" + n] as const),
+    ...(hub ? [[hub.host, "https://" + hub.host] as const] : []),
   ]);
   app.addHook("onRequest", async (req, res) => {
     res.headers({
@@ -178,10 +196,24 @@ export async function api(
           req.headers.origin === origins.get(req.headers.host!)),
       403,
     );
-    if (req.routeOptions.url?.startsWith("/api/")) {
+    const { url } = req.routeOptions;
+    if (!outside.has(req.raw))
+      // Being on this computer is the permission here. A proxy would lend it to
+      // everyone, so a proxy has to use the hub's port.
+      check(!req.headers["x-forwarded-for"] && !req.headers.forwarded, 403);
+    // Both are for computers that are not in yet.
+    else if (url !== "/pair" && url !== trustPath) {
+      if (!devices.known(req.headers.cookie)) {
+        if (req.method === "GET" && req.headers.accept?.includes("text/html"))
+          return res.redirect("/pair", 303);
+        check(false, 401);
+      }
+      check(!onlyHere.has(url ?? ""), 403);
+    }
+    if (url?.startsWith("/api/")) {
       check(
         req.headers["x-nullpointer"] ===
-          (req.routeOptions.url === "/api/session" ? "start" : session),
+          (url === "/api/session" ? "start" : session),
         403,
       );
     }
@@ -202,8 +234,70 @@ export async function api(
     login.cancel();
     s.db.close();
   });
-  app.get("/api/session", async () => ({
+  const welcome = (headers: IncomingHttpHeaders, failed = false) =>
+    pairPage({
+      ...{ language: headers["accept-language"], failed },
+      ...{ agent: headers["user-agent"], sha256: hub?.state().trust?.sha256 },
+    });
+  // Public by nature: it is part of every connection this name ever makes.
+  app.get(trustPath, async (_, res) => {
+    check(hub?.trust, 404);
+    return res
+      .type("application/x-x509-ca-cert")
+      .header(
+        "content-disposition",
+        `attachment; filename="${trustPath.slice(1)}"`,
+      )
+      .send(hub.trust);
+  });
+  await app.register(async (page) => {
+    // Without a referrer, browsers call the form's origin "null".
+    page.addHook("onRequest", async (_, res) => {
+      res.header("referrer-policy", "same-origin");
+    });
+    page.addContentTypeParser(
+      "application/x-www-form-urlencoded",
+      { parseAs: "string", bodyLimit: 2000 },
+      (_, text, done) =>
+        done(null, Object.fromEntries(new URLSearchParams(text as string))),
+    );
+    page.get("/pair", async (req, res) =>
+      !outside.has(req.raw) || devices.known(req.headers.cookie)
+        ? res.redirect("/", 303)
+        : res.type("text/html").send(welcome(req.headers)),
+    );
+    page.post("/pair", async (req, res) => {
+      check(outside.has(req.raw), 404);
+      const input = z
+        .object({
+          code: z.string().max(12),
+          name: z.string().trim().min(1).max(60),
+        })
+        .safeParse(req.body).data;
+      const secret = input && devices.pair(input.code, input.name);
+      if (!secret)
+        return res.code(403).type("text/html").send(welcome(req.headers, true));
+      return res
+        .header(
+          "set-cookie",
+          `${cookieName}=${secret}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=34560000`,
+        )
+        .redirect("/", 303);
+    });
+  });
+  const elsewhere = () => ({ hub: hub?.state(), devices: devices.list() });
+  app.get("/api/devices", async () => elsewhere());
+  app.post("/api/devices/code", async () => {
+    check(hub);
+    return devices.code();
+  });
+  app.post("/api/devices/revoke", async (req) => {
+    check(devices.revoke(z.object({ id }).parse(req.body).id).changes, 404);
+    return elsewhere();
+  });
+  app.get("/api/session", async (req) => ({
     session,
+    outside: outside.has(req.raw),
     version: apiVersion,
     service: Boolean(restart),
     desktop,
@@ -355,6 +449,8 @@ export async function api(
   app.get("/api/settings", async () => preferences());
   app.post("/api/settings", async (req) => {
     const input = settings.parse(req.body);
+    // This names a program to start, so it is decided on this computer.
+    check(!input.paths || !outside.has(req.raw), 403);
     for (const name of clis)
       check(validPath(name, input.paths?.[name] ?? ""), 400);
     const { put } = s;
@@ -1011,5 +1107,5 @@ export async function api(
         : res.code(404).send(),
     );
   }
-  return { app, s, session, host, voices };
+  return { app, s, session, host, voices, outside };
 }

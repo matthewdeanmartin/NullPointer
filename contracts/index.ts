@@ -98,7 +98,7 @@ export const closeReasons = [
 export type CloseReason = (typeof closeReasons)[number];
 export type PromptName = (typeof promptNames)[number];
 /** Must match between page and server. Raise it with each change to the API. */
-export const apiVersion = 14;
+export const apiVersion = 16;
 export const efforts = ["", "low", "medium", "high"] as const;
 const path = z.string().trim().max(1000);
 const names = z.array(tagName).max(500);
@@ -203,6 +203,24 @@ export const request = z.strictObject({
   candidates: z.array(id).min(2).max(5).optional(),
 });
 export type RequestSpec = z.infer<typeof request>;
+/** A browser on another computer that was let in. */
+export interface Device {
+  id: string;
+  name: string;
+  created: string;
+  used: string | null;
+}
+/** How other computers reach this one. */
+export interface Hub {
+  url: string;
+  /** Where it listens now. Empty while it does not. */
+  address: string;
+  problem: string;
+  /** It answers when others look for its name, so nothing else is needed. */
+  announced: boolean;
+  /** Of the authority that the other computers have to trust. */
+  trust?: { sha256: string; sha1: string };
+}
 export const evaluation = z.strictObject({
   choice: z.int().nonnegative(),
   rationale: body,

@@ -32,6 +32,7 @@ The source of truth is the private SQLite database. The [first migration](../ser
 | Article | A post by the author. Its address comes from the first title and does not change. |
 | Journey | One validated JSON setting. The published parts are copied into the export, and the last published copy is kept to show changes. |
 | Token | A name and a SHA-256 hash of a random token for the read-only API. |
+| Device | The [fourteenth migration](../server/014.sql) keeps a name and a SHA-256 hash of the secret for each paired browser. |
 | Hat | Never stored. [contracts/hats.ts](../contracts/hats.ts) works it out from what happened during the season. |
 | Synonym | A merged tag name points at one current tag. Merging rewrites drafts without a new version, so reviews stay valid. Submitted revisions keep the old name, and publication translates it. |
 | Image | PNG, JPEG or WebP bytes in SQLite under a random name, so backups include them. The browser redraws each image first, which drops metadata. Requests and public copies contain only the description. |

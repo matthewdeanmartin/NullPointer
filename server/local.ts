@@ -13,11 +13,14 @@ import { join } from "node:path";
 import { X509Certificate } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { connect } from "node:net";
+import browse from "open";
+import { addressOf, networks, proxied, readHub, writeHub } from "./hub.ts";
 import { profile } from "./profile.ts";
 
 /**
  * Gives NullPointer a name, a trusted certificate and a place in Windows
  * startup: npm run local, local:status, local:restart and local:remove.
+ * npm run local:hub lets other computers at home use it, after pairing.
  */
 export const siteName = "nullpointer.local";
 /** Its own loopback address, so port 443 does not clash with other local sites. */
@@ -102,18 +105,38 @@ function certificate() {
     { stdio: "pipe" },
   );
 }
-function name() {
-  if (isMapped()) return;
-  // Only this step needs administrator rights. Windows asks first.
-  const quoted = (s: string) => "'" + s.replaceAll("'", "''") + "'";
+const quoted = (s: string) => "'" + s.replaceAll("'", "''") + "'";
+const powershell = (command: string) =>
+  spawnSync("powershell.exe", ["-NoProfile", "-Command", command], {
+    stdio: "inherit",
+    windowsHide: true,
+  });
+/** Runs one step of this file as administrator. Windows asks first. */
+const elevated = (step: string) =>
+  powershell(
+    `Start-Process -Wait -WindowStyle Hidden -Verb RunAs -FilePath ${quoted(process.execPath)} -ArgumentList ${quoted(`"${self}" ${step}`)}`,
+  );
+const rule = "NullPointerHub";
+/** Lets in this program, on this port, from the home network. No port closes it. */
+export const firewall = (node: string, port?: number) =>
+  `Remove-NetFirewallRule -Name ${rule},${rule}Name -ErrorAction SilentlyContinue` +
+  (port
+    ? // The second one lets others ask for the name.
+      `; New-NetFirewallRule -Name ${rule}Name -DisplayName 'NullPointer hub name (mDNS)' -Direction Inbound -Action Allow -Protocol UDP -LocalPort 5353 -RemoteAddress LocalSubnet -Profile Private -Program ${quoted(node)} | Out-Null; New-NetFirewallRule -Name ${rule} -DisplayName 'NullPointer hub' -Direction Inbound -Action Allow -Protocol TCP -LocalPort ${port} -RemoteAddress LocalSubnet -Profile Private -Program ${quoted(node)} | Out-Null`
+    : "");
+const allowed = () =>
   spawnSync(
     "powershell.exe",
     [
       ...["-NoProfile", "-Command"],
-      `Start-Process -Wait -WindowStyle Hidden -Verb RunAs -FilePath ${quoted(process.execPath)} -ArgumentList ${quoted(`"${self}" hosts`)}`,
+      `if (Get-NetFirewallRule -Name ${rule} -ErrorAction SilentlyContinue) { exit 0 } else { exit 1 }`,
     ],
-    { stdio: "inherit", windowsHide: true },
-  );
+    { windowsHide: true },
+  ).status === 0;
+function name() {
+  if (isMapped()) return;
+  // Only this step needs administrator rights.
+  elevated("hosts");
   if (!isMapped())
     console.log(
       `The name is not set up yet. Allow the Windows prompt, or add this line to ${hosts} as an administrator:\n${siteAddress} ${siteName}`,
@@ -159,6 +182,54 @@ async function status() {
     "HTTPS       ",
     (await open(443, siteAddress)) ? `https://${siteName}/` : "no",
   );
+  const settings = readHub(profile());
+  const address = settings && addressOf(settings);
+  console.log(
+    "Hub         ",
+    !settings
+      ? "off"
+      : !address
+        ? `waiting for ${settings.network}`
+        : `${(await open(settings.port, address)) ? "on" : "NOT LISTENING"} at ${address}:${settings.port}`,
+  );
+}
+async function share(args: string[]) {
+  if (args.includes("off")) {
+    writeHub(profile());
+    if (allowed()) elevated("firewall");
+    console.log("Other computers can no longer connect.");
+    return;
+  }
+  const after = (flag: string) =>
+    args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined;
+  const found = networks();
+  const network = args.includes("--proxy")
+    ? proxied
+    : (after("--network") ?? (found.length === 1 ? found[0]!.name : undefined));
+  if (!network)
+    throw Error(
+      found.length
+        ? `Say which network, with npm run local:hub -- --network NAME\n${found.map((n) => `  "${n.name}" ${n.address}`).join("\n")}`
+        : "This computer is not on a home network.",
+    );
+  const port = Number(after("--port") ?? (network === proxied ? 4320 : 443));
+  const settings = {
+    ...{ network, port, shown: network === proxied ? 443 : port },
+  };
+  const address = addressOf(settings);
+  if (!address) throw Error(`There is no network called ${network}.`);
+  const { cert, key } = tlsFiles();
+  if (!existsSync(cert) || !existsSync(key))
+    throw Error("Run npm run local first. It makes the name and certificate.");
+  writeHub(profile(), settings);
+  if (network !== proxied) {
+    elevated("firewall " + port);
+    if (!allowed())
+      console.log("The firewall rule was not added. Allow the Windows prompt.");
+  } else
+    console.log(
+      `Send ${siteName} from your proxy to https://127.0.0.1:${port}, and keep the Host header.`,
+    );
 }
 if (import.meta.main) {
   if (process.platform !== "win32")
@@ -196,6 +267,25 @@ if (import.meta.main) {
       await status();
       break;
     }
+    // Runs as administrator, so it takes nothing but a port.
+    case "firewall": {
+      const port = Number(process.argv[3] ?? 0);
+      if (!Number.isInteger(port) || port < 0 || port > 65535)
+        throw Error("port");
+      powershell(firewall(process.execPath, port || undefined));
+      break;
+    }
+    case "hub":
+      await share(process.argv.slice(3));
+      await stop();
+      await start();
+      await status();
+      if (readHub(profile())) {
+        const page = `https://${siteName}/connect`;
+        console.log(`\nWhat to do on the other computer: ${page}`);
+        await browse(page);
+      }
+      break;
     case "start":
       await start();
       break;

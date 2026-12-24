@@ -5,6 +5,7 @@ import { lookup } from "node:dns/promises";
 import { join } from "node:path";
 import open from "open";
 import { api } from "./api.ts";
+import { authority, hub, hubHost, readHub } from "./hub.ts";
 import { InUse, lock } from "./lock.ts";
 import { profile } from "./profile.ts";
 import { siteAddress, siteName, tlsFiles } from "./local.ts";
@@ -41,13 +42,33 @@ async function run() {
   const release = lock(dir);
   const { cert, key } = tlsFiles();
   const secure = port === 4317 && existsSync(cert) && existsSync(key);
-  const { app } = await api(dir, port, {
+  const wanted = secure ? readHub(dir) : undefined;
+  const trust = wanted && authority(readFileSync(cert));
+  const { app, outside } = await api(dir, port, {
+    hub: wanted && {
+      trust: trust?.pem,
+      host: hubHost(siteName, wanted),
+      state: () => others!.state(),
+    },
     names: secure ? [siteName] : [],
     offline: Boolean(process.env["NULLPOINTER_OFFLINE"]),
     restart: service ? () => void (process.exitCode = again) : undefined,
   });
   let server: Server | undefined;
+  const others =
+    wanted &&
+    hub(
+      wanted,
+      hubHost(siteName, wanted),
+      { cert: readFileSync(cert), key: readFileSync(key) },
+      (req, res) => {
+        outside.add(req);
+        app.routing(req, res);
+      },
+      { trust },
+    );
   app.addHook("preClose", async () => {
+    others?.close();
     server?.closeAllConnections();
     server?.close();
   });

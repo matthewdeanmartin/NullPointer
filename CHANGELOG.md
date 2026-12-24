@@ -49,3 +49,4 @@ and this project follows [Semantic Versioning](https://semver.org/).
 - Your profile is a page to read, with a button to edit it.
 - A footer with the source, builds, exact commit, AI credits and colophon, in the app and on the site.
 - The demo has three voices that answer together.
+- Use one NullPointer from all your computers at home. A page walks you through it for Windows, Ubuntu or Debian, and Fedora, and the network finds the name by itself. Each browser is paired once with a code, and you can revoke it. Off until you turn it on.

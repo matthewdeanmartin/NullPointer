@@ -1240,6 +1240,71 @@ export const es: Record<string, string> = {
     "Publícala para ti, o publícala y pregunta a tus voces en un solo paso.",
   "The tray at the top counts them and shows the newest. Mark each one as read or unread.":
     "La bandeja de arriba las cuenta y muestra las más recientes. Marca cada una como leída o no leída.",
+  "Other computers": "Otros ordenadores",
+  "You are using this NullPointer from another computer. Pairing is done on the computer that runs it.":
+    "Estás usando este NullPointer desde otro ordenador. La vinculación se hace en el ordenador donde funciona.",
+  "The website version can be opened from other computers in your home.":
+    "La versión web se puede abrir desde otros ordenadores de tu casa.",
+  "Other computers in your home can open":
+    "Otros ordenadores de tu casa pueden abrir",
+  "Other computers cannot connect right now.":
+    "Otros ordenadores no pueden conectarse ahora mismo.",
+  "Open the address there and type this code:":
+    "Abre allí la dirección y escribe este código:",
+  "It works once, and for five minutes. Do not send it to anyone.":
+    "Sirve una vez y durante cinco minutos. No se lo envíes a nadie.",
+  "Pair a browser": "Vincular un navegador",
+  "Only this computer can use this NullPointer. To let others in your home in, run this in its folder:":
+    "Solo este ordenador puede usar este NullPointer. Para permitir otros de tu casa, ejecuta esto en su carpeta:",
+  "Restarting and shutting down is done on the computer that runs NullPointer.":
+    "Reiniciar y apagar se hace en el ordenador donde funciona NullPointer.",
+  "Sign in on the computer that runs NullPointer.":
+    "Inicia sesión en el ordenador donde funciona NullPointer.",
+  "Another program uses this port.": "Otro programa usa este puerto.",
+  "The system does not allow this port.": "El sistema no permite este puerto.",
+  "It could not start.": "No se pudo iniciar.",
+  "This computer is not on that network now.":
+    "Este ordenador no está en esa red ahora.",
+  "Use it from your other computers": "Úsalo desde tus otros ordenadores",
+  "Gain: one collection of questions on all your computers. Cost: a paired browser can read and ask everything you can.":
+    "Ganas: una sola colección de preguntas en todos tus ordenadores. Coste: un navegador vinculado puede leer y preguntar todo lo que tú puedes.",
+  "Connect another computer": "Conectar otro ordenador",
+  "The number to compare:": "El número que hay que comparar:",
+  "Do this once for each computer. It has to be on your home network. Questions stay here, and the other computer opens them in its browser.":
+    "Haz esto una vez en cada ordenador. Tiene que estar en la red de tu casa. Las preguntas se quedan aquí y el otro ordenador las abre en su navegador.",
+  "This computer could not announce its name. The other one needs the line under “If the name is not found”.":
+    "Este ordenador no pudo anunciar su nombre. El otro necesita la línea de «Si no encuentra el nombre».",
+  "Open this address on the other computer":
+    "Abre esta dirección en el otro ordenador",
+  "Its browser warns you, because it does not know this computer yet. Choose Advanced and continue, this one time.":
+    "Su navegador te avisa porque aún no conoce este ordenador. Elige Avanzado y continúa, solo esta vez.",
+  "Make it trust this one": "Haz que confíe en este",
+  "The page there has the certificate and the command. First check that it shows this number. If it does not, stop.":
+    "La página de allí tiene el certificado y el comando. Primero comprueba que muestra este número. Si no, para.",
+  "Its system": "Su sistema",
+  "This is what it runs there, in PowerShell. Windows asks if you are sure.":
+    "Esto es lo que se ejecuta allí, en PowerShell. Windows pregunta si estás seguro.",
+  "This is what it runs there, in a terminal.":
+    "Esto es lo que se ejecuta allí, en una terminal.",
+  "Firefox on Linux has its own list: Settings → Privacy & Security → Certificates → View Certificates → Authorities → Import.":
+    "Firefox en Linux tiene su propia lista: Ajustes → Privacidad y seguridad → Certificados → Ver certificados → Autoridades → Importar.",
+  "You can also carry the certificate over yourself:":
+    "También puedes llevar el certificado tú mismo:",
+  "Download the certificate": "Descargar el certificado",
+  "The certificate that signed this site was not found here. Run npm run local again.":
+    "No se encontró aquí el certificado que firmó este sitio. Ejecuta npm run local otra vez.",
+  "Pair its browser": "Vincula su navegador",
+  "Close the browser there and open the address again. When the warning is gone, get a code here and type it there.":
+    "Cierra allí el navegador y abre la dirección otra vez. Cuando ya no haya aviso, pide un código aquí y escríbelo allí.",
+  "If the name is not found, or takes long":
+    "Si no encuentra el nombre o tarda mucho",
+  "Some VPNs and routers hold up .local names. A line in the other computer's hosts file goes around that. It has to change when this computer's address does.":
+    "Algunas VPN y routers retrasan los nombres .local. Una línea en el archivo hosts del otro ordenador lo evita. Hay que cambiarla cuando cambie la dirección de este ordenador.",
+  "What trusting it means, and how to undo it":
+    "Qué significa confiar en él y cómo deshacerlo",
+  "The other computer will believe any site whose certificate was made on this one, not only NullPointer. The key that makes them never leaves this computer. To undo it, run this there:":
+    "El otro ordenador creerá a cualquier sitio cuyo certificado se haya hecho en este, no solo a NullPointer. La clave que los hace nunca sale de este ordenador. Para deshacerlo, ejecuta esto allí:",
+  "PowerShell as administrator": "PowerShell como administrador",
 };
 const en: Record<string, string> = {
   voices: "voices",

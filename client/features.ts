@@ -32,6 +32,11 @@ export const features: [group: string, items: Feature[]][] = [
         ...{ path: "/settings", fragment: "moderation" },
       },
       {
+        name: "Use it from your other computers",
+        how: "Gain: one collection of questions on all your computers. Cost: a paired browser can read and ask everything you can.",
+        path: "/connect",
+      },
+      {
         name: "Access for programs",
         how: "Gain: scripts can search what you know, through REST or GraphQL. Cost: whoever has the token can read it.",
         ...{ path: "/settings", fragment: "programs" },

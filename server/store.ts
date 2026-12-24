@@ -98,9 +98,9 @@ export function store(dir: string) {
     return file;
   }
   const schema = row("pragma user_version").user_version;
-  check(schema <= 13);
+  check(schema <= 14);
   // One copy from before the upgrade, however many steps it takes.
-  if (schema && schema < 13) backup();
+  if (schema && schema < 14) backup();
   if (!schema) {
     if (row("select count(*) n from sqlite_master").n) backup();
     tx(() =>
@@ -172,6 +172,11 @@ export function store(dir: string) {
   if (schema < 13) {
     tx(() =>
       db.exec(readFileSync(new URL("./013.sql", import.meta.url), "utf8")),
+    );
+  }
+  if (schema < 14) {
+    tx(() =>
+      db.exec(readFileSync(new URL("./014.sql", import.meta.url), "utf8")),
     );
   }
   const orm = drizzle(async (sql, params) => {

@@ -36,6 +36,12 @@
       "model": "Claude Opus 5.6",
       "tool": "Claude Code",
       "line": "Let every chosen voice answer at once and gave moderating its own voice, drew the robot heads, and added pictures, the inbox menu with read marks, a profile page made for reading, two more demo voices and the footer."
+    },
+    {
+      "date": "2026-12-24",
+      "model": "Claude Opus 5.6",
+      "tool": "Claude Code",
+      "line": "Added the hub, so other computers at home can use one NullPointer after pairing."
     }
   ]
 }

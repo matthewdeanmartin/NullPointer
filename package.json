@@ -16,6 +16,7 @@
     "local": "node server/local.ts install",
     "local:status": "node server/local.ts status",
     "local:restart": "node server/local.ts restart",
+    "local:hub": "node server/local.ts hub",
     "local:remove": "node server/local.ts remove",
     "dev": "ng serve",
     "lint": "prettier --check . && eslint . --max-warnings 0 && npm run types",

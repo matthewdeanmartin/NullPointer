@@ -124,6 +124,20 @@ curl -H "Authorization: Bearer np_…" "http://127.0.0.1:4317/rest/v1/questions?
 
 The desktop app has no web server, so this works only with the website version.
 
+## Use it from your other computers
+
+One computer keeps everything, and browsers on the others use it over your home network. Windows only for now, on the computer that keeps it.
+
+1. Run `npm run local` there if you have not yet. It sets up `https://nullpointer.local/`.
+2. Run `npm run local:hub` and allow the Windows prompt, which adds two firewall rules.
+3. Follow **Settings → Other computers → Connect another computer**, which opens by itself. The other computer opens the address, downloads a certificate, runs one command and types a code. There are commands for Windows, Ubuntu or Debian, and Fedora.
+
+The name works by itself, because this computer announces it on the network (mDNS). You need no hosts file and no reserved address, unless a VPN or router gets in the way.
+
+`npm run local:status` shows if it is on. `npm run local:hub -- off` ends it. If you are on more than one network, add `-- --network "Wi-Fi"`. If port 443 is taken, add `-- --port 4343`. Behind a proxy such as Caddy, use `-- --proxy`: the hub then listens on 127.0.0.1 port 4320 with HTTPS, and the proxy has to keep the Host header.
+
+Claude, Codex and Ollama run on the computer that keeps everything, whoever asks. Read [what a paired browser can do](../SECURITY.md#the-hub).
+
 ## Local data and recovery
 
 The default profile is `~/.nullpointer`. Set `NULLPOINTER_HOME` to an absolute private directory outside the checkout or web root to use another profile. SQLite and backups contain readable private text. The application trusts the local OS account. The loopback Host, Origin and session checks guard browser requests and do not isolate untrusted processes on the same machine.
