@@ -73,6 +73,18 @@ test("the credits and colophon stand on their own", async ({ page }) => {
   );
   const humans = await page.request.get(site + "humans.txt");
   expect(await humans.text()).toContain("Matthew Martin");
+  // For bots, every address in the short guide has to lead somewhere.
+  const guide = await (await page.request.get(site + "llms.txt")).text();
+  const own = "https://matthewdeanmartin.github.io/NullPointer/";
+  const links = [...guide.matchAll(/\]\((https:[^)]+)\)/g)]
+    .map(([, url]) => url!)
+    .filter((url) => url.startsWith(own));
+  expect(links.length).toBeGreaterThan(6);
+  for (const url of links)
+    expect((await page.request.get(url.replace(own, site))).status()).toBe(200);
+  const full = await page.request.get(site + "llms-full.txt");
+  expect(await full.text()).toContain("# User guide");
+  expect(await full.text()).not.toMatch(/\]\((?!https?:)/);
   expect(problems).toEqual([]);
 });
 test("the demo holds a conversation without leaving the browser", async ({

@@ -29,7 +29,7 @@
       "date": "2026-12-23",
       "model": "Claude Opus 5.6",
       "tool": "Claude Code",
-      "line": "Added voting, reputation, blind answers, bounties, review queues, badges, closing, peer review, limits on voices, the timeline, runnable JavaScript, the security and accessibility reviews, the quality gates and this page."
+      "line": "Added voting, reputation, blind answers, bounties, review queues, badges, closing, peer review, limits on voices, the timeline, runnable JavaScript, the security and accessibility reviews, the quality gates, this page and the markup for other bots."
     }
   ]
 }

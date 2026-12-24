@@ -1,0 +1,13 @@
+# {{ site.Title }}
+
+> An archive of questions and answers.{{ if site.Params.demo }} These are samples.{{ end }}
+
+- Full text of every question and answer, as JSON: {{ "index.json" | absURL }}
+- Feed: {{ "index.xml" | absURL }}
+
+Each question page has schema.org QAPage data and h-entry markup.
+
+## Questions
+{{ range site.RegularPages }}
+- [{{ replaceRE `[\[\]\n]` " " .Title }}]({{ .Permalink }}){{ with .Params.tags }}: {{ delimit . ", " }}{{ end }}
+{{- end }}

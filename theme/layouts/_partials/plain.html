@@ -1,0 +1,3 @@
+{{- /* A question or answer as plain text, for feeds and bots. */ -}}
+{{- $text := . | replaceRE `\{\{` "&#123;&#123;" | markdownify | plainify | htmlUnescape | strings.TrimSpace -}}
+{{- return $text -}}

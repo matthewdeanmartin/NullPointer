@@ -24,6 +24,7 @@ and this project follows [Semantic Versioning](https://semver.org/).
 - Mark duplicates and see how often you asked the same thing.
 - Review solved questions from memory, and clear queues of answers to try and questions waiting for you.
 - Earn badges. The models earn their own.
+- Published sites have a working feed, `llms.txt`, and markup that tells search engines and bots which text is a question and which is an answer.
 - Have models grade each other's answers with a rubric. Choose who, when, and whether they may comment. Off by default.
 - Hard limits on what models do while you are away, per question and per day.
 - Let models vote to close weak questions, and to reopen them once you improve them. Off by default, and you can always overrule them.

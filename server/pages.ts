@@ -42,13 +42,13 @@ const blanks: Record<string, string> = {
   HUMANS: credits.humans
     .map(
       (h) =>
-        `<p><a href="${safe(h.url)}">${safe(h.name)}</a><br>${safe(h.role)}</p>`,
+        `<p class="h-card"><a class="p-name u-url" rel="author" href="${safe(h.url)}">${safe(h.name)}</a><br><span class="p-role">${safe(h.role)}</span></p>`,
     )
     .join("\n"),
   SESSIONS: credits.sessions
     .map(
       (s) =>
-        `<li><h3>${safe(s.model)}</h3><p><small>${safe(s.tool)} · <time datetime="${safe(s.date)}">${day(s.date)}</time></small></p><p>${safe(s.line)}</p></li>`,
+        `<li class="h-entry"><h3 class="p-author h-card">${safe(s.model)}</h3><p><small>${safe(s.tool)} · <time class="dt-published" datetime="${safe(s.date)}">${day(s.date)}</time></small></p><p class="p-name p-content">${safe(s.line)}</p></li>`,
     )
     .join("\n"),
 };
@@ -78,8 +78,28 @@ for (const name of readdirSync(join(root, "product"))) {
         (all, key: string) => blanks[key] ?? all,
       ),
     );
-  } else if (/\.(css|png)$/.test(name)) cpSync(from, join(out, name));
+  } else if (name.endsWith(".txt"))
+    writeFileSync(
+      join(out, name),
+      readFileSync(from, "utf8").replaceAll("{{BASE}}", base),
+    );
+  else if (/\.(css|png)$/.test(name)) cpSync(from, join(out, name));
 }
+// The same words people read, in one file, with links that work from anywhere.
+const source = "https://github.com/matthewdeanmartin/NullPointer/blob/main/";
+writeFileSync(
+  join(out, "llms-full.txt"),
+  ["README.md", "docs/guide.md", "SECURITY.md"]
+    .map((name) =>
+      readFileSync(join(root, name), "utf8")
+        .trim()
+        .replace(
+          /\]\((?!https?:)([^)\s]+)\)/g,
+          (_, to: string) => `](${new URL(to, source + name).href})`,
+        ),
+    )
+    .join("\n\n---\n\n") + "\n",
+);
 const fixtures = JSON.parse(
   readFileSync(join(root, "fixtures/demo.json"), "utf8"),
 );

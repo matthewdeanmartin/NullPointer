@@ -54,7 +54,7 @@ The window loads its pages from the app and sends requests to a bundled Node.js 
 
 ## Project site
 
-The [product page and demo](https://matthewdeanmartin.github.io/NullPointer/) are published by the **Publish site** workflow on every push to main. Run `npm run pages` to build them in `dist/pages`. The demo is the real app with `client/demo/api.ts` in place of the server, so it needs no backend and sends nothing. Its voice, Socrates, is a script. The site also includes a sample published archive built from `fixtures/demo.json`. To preview it, set PAGES_BASE to `http://127.0.0.1:4318/NullPointer/`, build, and run `npm run pages:serve`. Set PORT if 4318 is taken. While it is running, `npm run pages:shots` retakes the pictures on the product page.
+The [product page and demo](https://matthewdeanmartin.github.io/NullPointer/) are published by the **Publish site** workflow on every push to main. Run `npm run pages` to build them in `dist/pages`. The demo is the real app with `client/demo/api.ts` in place of the server, so it needs no backend and sends nothing. Its voice, Socrates, is a script. The site also includes a sample published archive built from `fixtures/demo.json`. `llms-full.txt` is put together from the README, the user guide and SECURITY.md, so keep those readable on their own. To preview it, set PAGES_BASE to `http://127.0.0.1:4318/NullPointer/`, build, and run `npm run pages:serve`. Set PORT if 4318 is taken. While it is running, `npm run pages:shots` retakes the pictures on the product page.
 
 ## Credit your session
 

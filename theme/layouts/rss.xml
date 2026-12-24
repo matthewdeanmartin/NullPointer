@@ -1,0 +1,19 @@
+{{- /* No dates: the archive does not publish when anything was asked. */ -}}
+{{- $pages := .Pages -}}{{- if .IsHome -}}{{- $pages = site.RegularPages -}}{{- end -}}
+{{- printf "<?xml version=\"1.0\" encoding=\"utf-8\"?>" | safeHTML }}
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+<channel>
+<title>{{ if .IsHome }}{{ site.Title }}{{ else }}{{ .Title }} · {{ site.Title }}{{ end }}</title>
+<link>{{ .Permalink }}</link>
+<description>Questions and answers</description>
+<language>{{ site.Language.Locale }}</language>
+{{ with .OutputFormats.Get "rss" }}<atom:link href="{{ .Permalink }}" rel="self" type="application/rss+xml"/>{{ end }}
+{{ range $pages }}<item>
+<title>{{ .Title }}</title>
+<link>{{ .Permalink }}</link>
+<guid>{{ .Permalink }}</guid>
+<description>{{ partial "plain.html" (.Params.question | default "") | truncate 400 }}</description>
+{{ range .Params.tags }}<category>{{ . }}</category>
+{{ end }}</item>
+{{ end }}</channel>
+</rss>

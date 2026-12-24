@@ -45,7 +45,13 @@ export function buildSite(
         params: { demo },
         taxonomies: { tag: "tags" },
         pagination: { pagerSize: 20 },
-        outputs: { home: ["html", "rss", "json"] },
+        outputs: { home: ["html", "rss", "json", "llms"] },
+        outputFormats: {
+          llms: {
+            ...{ mediaType: "text/plain", baseName: "llms" },
+            isPlainText: true,
+          },
+        },
       }),
     );
     for (const [slug, source] of Object.entries(pages)) {

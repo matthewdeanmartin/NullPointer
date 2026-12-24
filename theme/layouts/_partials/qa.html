@@ -1,0 +1,11 @@
+{{- /* schema.org markup. It repeats what the page shows and adds nothing. Which
+answer was accepted and who wrote it are private, so every answer is a suggestion. */ -}}
+{{- $url := .Permalink -}}
+{{- $answers := slice -}}
+{{- range $i, $a := .Params.responses -}}
+{{- $answers = $answers | append (dict "@type" "Answer" "text" (partial "plain.html" $a) "url" (printf "%s#answer-%d" $url (add $i 1))) -}}
+{{- end -}}
+{{- $question := dict "@type" "Question" "name" .Title "text" (partial "plain.html" .Params.question) "url" $url "answerCount" (len $answers) -}}
+{{- with .Params.tags -}}{{- $question = merge $question (dict "keywords" (delimit . ", ")) -}}{{- end -}}
+{{- with $answers -}}{{- $question = merge $question (dict "suggestedAnswer" .) -}}{{- end -}}
+<script type="application/ld+json">{{ dict "@context" "https://schema.org" "@type" "QAPage" "mainEntity" $question | jsonify | safeJS }}</script>

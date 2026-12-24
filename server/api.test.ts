@@ -194,6 +194,54 @@ describe("Hugo boundary", () => {
       /<img|<script>evil|href="javascript:/,
     );
     expect(files["index.json"]).toContain("你好");
+    // Bots get the same text, and it cannot break out of its place either.
+    const data = /<script type="application\/ld\+json">([^<]*)<\/script>/.exec(
+      files["questions/test/index.html"]!,
+    )![1]!;
+    expect(JSON.parse(data)).toMatchObject({
+      "@type": "QAPage",
+      mainEntity: {
+        ...{ name: "<script>evil()</script>", answerCount: 1 },
+        ...{ keywords: "sqlite", url: base + "questions/test/" },
+        suggestedAnswer: [
+          { text: "你好", url: base + "questions/test/#answer-1" },
+        ],
+      },
+    });
+    expect(files["index.xml"]).toContain("&lt;script&gt;evil()");
+    expect(files["index.xml"]).not.toMatch(/<script|pubDate|0001/);
+    expect(files["llms.txt"]).toContain(`(${base}questions/test/): sqlite`);
+  });
+  it("describes questions for bots without adding anything private", () => {
+    const files = buildSite(
+      {
+        open: { title: "No [answer] yet?", body: "", answers: [], tags: [] },
+        code: {
+          ...{ title: "A & B", body: 'Use `a < b` & "quotes"', tags: ["js"] },
+          answers: ["One", "Two"],
+        },
+      },
+      base,
+    );
+    const about = (slug: string) =>
+      JSON.parse(
+        /ld\+json">([^<]*)</.exec(files[`questions/${slug}/index.html`]!)![1]!,
+      ).mainEntity;
+    expect(about("code")).toMatchObject({
+      ...{ name: "A & B", text: "Use a < b & “quotes”", answerCount: 2 },
+    });
+    expect(about("open")).not.toHaveProperty("suggestedAnswer");
+    const all = Object.values(files).join("");
+    expect(all).not.toMatch(/acceptedAnswer|dateCreated|"author"|p-author/);
+    const page = files["questions/code/index.html"]!;
+    for (const mark of ["h-entry", "p-name u-url", "e-content", "p-category"])
+      expect(page).toContain(mark);
+    expect(page.match(/u-comment h-cite/g)).toHaveLength(2);
+    expect(files["index.html"]).toContain('type="application/rss+xml"');
+    expect(files["index.html"]).toContain("h-feed");
+    expect(files["llms.txt"]).toContain("[No  answer  yet?]");
+    // Whether a model helped is the owner's to say.
+    expect(files["llms.txt"]).not.toMatch(/\bAI\b|sample/);
   });
   it("exports only approved material and withdraws it from every output", async () => {
     const { s, q, post } = await fixture();
