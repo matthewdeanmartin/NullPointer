@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import { accessible } from "./accessible.ts";
 import fastify, { type FastifyInstance } from "fastify";
 import files from "@fastify/static";
 import { resolve } from "node:path";
@@ -28,14 +28,6 @@ function watch(page: Page) {
   });
   return problems;
 }
-async function accessible(page: Page) {
-  const { violations } = await new AxeBuilder({ page }).analyze();
-  expect(
-    violations
-      .filter((v) => ["serious", "critical"].includes(v.impact || ""))
-      .map((v) => [v.id, v.nodes.map((n) => n.html)]),
-  ).toEqual([]);
-}
 for (const colorScheme of ["light", "dark"] as const)
   test(`the product page is complete in ${colorScheme} mode`, async ({
     page,
@@ -52,18 +44,37 @@ for (const colorScheme of ["light", "dark"] as const)
     for (const link of await page.locator("a[href]").all()) {
       const url = new URL((await link.getAttribute("href"))!, site);
       if (!url.href.startsWith(site)) continue;
-      expect((await page.request.get(url.href.split("#")[0])).status()).toBe(
+      expect((await page.request.get(url.href.split("#")[0]!)).status()).toBe(
         200,
       );
       if (url.hash && !url.hash.startsWith("#/"))
         await expect(page.locator(url.hash)).toHaveCount(1);
     }
-    await page.setViewportSize({ width: 360, height: 800 });
+    await page.setViewportSize({ width: 320, height: 800 });
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
-    ).toBe(360);
+    ).toBe(320);
     expect(problems).toEqual([]);
   });
+test("the credits and colophon stand on their own", async ({ page }) => {
+  const problems = watch(page);
+  await page.goto(site);
+  await page.getByRole("link", { name: "AI credits" }).click();
+  await expect(page.locator("h1")).toHaveText("AI credits");
+  await expect(page.locator("ol li").first()).toContainText("Codex");
+  await expect(page.locator("main")).not.toContainText("{{");
+  await accessible(page);
+  await page.getByRole("link", { name: "Colophon" }).first().click();
+  await expect(page.locator("h1")).toHaveText("Colophon");
+  await accessible(page);
+  await page.setViewportSize({ width: 320, height: 700 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    320,
+  );
+  const humans = await page.request.get(site + "humans.txt");
+  expect(await humans.text()).toContain("Matthew Martin");
+  expect(problems).toEqual([]);
+});
 test("the demo holds a conversation without leaving the browser", async ({
   page,
 }) => {
@@ -120,6 +131,33 @@ test("the demo opens a linked thread and explains what it cannot do", async ({
   await page.getByRole("link", { name: "Settings", exact: true }).click();
   await page.getByRole("button", { name: "Back up database" }).click();
   await expect(page.getByRole("alert")).toContainText("installed app");
+  expect(problems).toEqual([]);
+});
+test("the demo runs a snippet and keeps a timeline", async ({ page }) => {
+  const problems = watch(page);
+  await page.goto(site + "demo/#/q/grid-overflow");
+  await page.getByLabel("Your answer").fill("```js\nconsole.log(6 * 7)\n```");
+  await page.getByRole("button", { name: "Post answer" }).click();
+  const card = page.locator("article.card");
+  await card.getByRole("button", { name: "Run" }).click();
+  await expect(card.locator("pre.output")).toHaveText("42\n");
+  await card.getByRole("button", { name: "Vote up" }).click();
+  await page.getByRole("button", { name: "Timeline" }).click();
+  const newest = page.getByRole("dialog").locator("article").first();
+  await expect(newest).toContainText("You · Voted · ▲");
+  expect(problems).toEqual([]);
+});
+test("the demo asks again about a solved question", async ({ page }) => {
+  const problems = watch(page);
+  await page.goto(site + "demo/#/review");
+  const card = page.locator("article.card");
+  await expect(card).toContainText("database is locked");
+  await card.getByLabel("Answer it from memory").fill("Use WAL and a timeout");
+  await card.getByRole("button", { name: "Show the answer" }).click();
+  await expect(card).toContainText("BEGIN IMMEDIATE");
+  await accessible(page);
+  await card.getByRole("button", { name: "I had it" }).click();
+  await expect(page.getByText("The next one comes back on")).toBeVisible();
   expect(problems).toEqual([]);
 });
 test("the sample archive searches and links under its own folder", async ({

@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import { accessible } from "./accessible.ts";
 
 // CI has no vendor apps or logins, so their reported state is supplied here.
 async function apps(page: Page, auth: string) {
@@ -36,12 +36,7 @@ for (const colorScheme of ["light", "dark"] as const)
         await page.getByRole("button", { name: "Claude", exact: true }).click();
         await expect(page.getByText("Signed out")).toBeVisible();
       }
-      const { violations } = await new AxeBuilder({ page }).analyze();
-      expect(
-        violations
-          .filter((v) => ["serious", "critical"].includes(v.impact || ""))
-          .map((v) => [path, v.id, v.nodes.map((n) => n.target)]),
-      ).toEqual([]);
+      await accessible(page);
     }
   });
 test("OpenRouter starts with a model and only assumes a known host", async ({

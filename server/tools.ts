@@ -7,11 +7,19 @@ import {
   kinds,
   tags,
   withoutImages,
+  type CloseReason,
   type Draft,
   type Profile,
   type Role,
 } from "../contracts/index.ts";
 import { introduce } from "../contracts/person.ts";
+import {
+  criteria,
+  needsWork,
+  peerVote,
+  questionReasons,
+  type QuestionReason,
+} from "../contracts/review.ts";
 import { parseQuery } from "../contracts/query.ts";
 import type { Store } from "./store.ts";
 
@@ -24,6 +32,19 @@ export interface Visit {
   /** What it did, kept so the author can look afterwards. */
   calls: { tool: string; input: unknown; output: string }[];
   posts: string[];
+  /** It voted for the question during this turn. */
+  voted?: boolean;
+  /** Other answers stay hidden, so this one is independent. */
+  blind?: boolean;
+  /** There is a bounty, so it sees what failed before in full. */
+  stuck?: boolean;
+  /** What the author remembered, for a grader. */
+  attempt?: string;
+  graded?: boolean;
+  /** The answers a reviewer was called for. Each is graded once. */
+  review?: string[];
+  /** A closer has voted. */
+  decided?: boolean;
 }
 export class ToolError extends Error {}
 const limit = { calls: 40, posts: 6 };
@@ -37,9 +58,20 @@ function latest(s: Store, q: string) {
   // Unsent edits and drafts are the author's own until posted.
   return { ...(JSON.parse(row.content) as Draft), created: row.created };
 }
-function thread(s: Store, q: string, me?: string) {
+function thread(
+  s: Store,
+  q: string,
+  me?: string,
+  { blind, stuck, role }: Partial<Visit> = {},
+) {
   const question = latest(s, q);
-  const { posts, outcomes, links, accepted } = s.thread(q);
+  const { posts, outcomes, links, accepted, main, runs, peers, ...rest } =
+    s.thread(q);
+  // Graders of answers see neither names nor each other's opinions.
+  const impartial = role === "reviewer";
+  const reviews = new Set(
+    runs.filter((r) => r.role === "reviewer").map((r) => r.key),
+  );
   const rejected = s
     .all(
       "SELECT author,why,content FROM suggestions WHERE q=? AND state='dismissed' ORDER BY rowid",
@@ -49,9 +81,23 @@ function thread(s: Store, q: string, me?: string) {
       ...{ by: author, why },
       changes: JSON.parse(withoutImages(content)),
     }));
-  const live = posts.filter((p) => !p.deleted);
+  const separate = new Set(runs.filter((r) => r.blind).map((r) => r.key));
+  const live = posts.filter(
+    (p) =>
+      !p.deleted &&
+      !(impartial && p.run && reviews.has(p.run)) &&
+      // Blind means blind: no other answers, nor what the others ask meanwhile.
+      !(
+        blind &&
+        p.bot !== me &&
+        (p.type === "answer" || (p.run && separate.has(p.run)))
+      ),
+  );
   const member = (p: (typeof posts)[number]) =>
-    p.bot ? p.author + (p.bot === me ? " (you)" : "") : "the asker";
+    p.bot
+      ? (impartial && p.bot !== me ? "a member" : p.author) +
+        (p.bot === me ? " (you)" : "")
+      : "the asker";
   const comments = (parent: string | null) =>
     live
       .filter((p) => p.type === "comment" && p.parent === parent)
@@ -69,6 +115,9 @@ function thread(s: Store, q: string, me?: string) {
     tags: s.canonical(question.tags),
     posted: question.created,
     details: withoutImages(question.body),
+    closed: rest.closed
+      ? { reason: rest.closed, note: rest.closed_note || undefined }
+      : undefined,
     comments: comments(null),
     answers: live
       .filter((p) => p.type === "answer")
@@ -77,8 +126,22 @@ function thread(s: Store, q: string, me?: string) {
         by: member(p),
         at: p.created,
         text: withoutImages(p.body),
-        accepted: accepted === p.id || undefined,
-        helped: { "1": true, "-1": false }[String(p.vote)],
+        accepted: (!impartial && accepted === p.id) || undefined,
+        closed: p.closed
+          ? { reason: closing[p.closed], note: p.closed_note || undefined }
+          : undefined,
+        earlier_versions:
+          stuck && p.history.length ? p.history.map(withoutImages) : undefined,
+        helped: impartial
+          ? undefined
+          : { "1": true, "-1": false }[String(p.vote)],
+        // Its author can use these when the asker calls it back.
+        peer_reviews:
+          p.bot === me && !impartial
+            ? peers
+                .filter((r) => r.answer === p.id)
+                .map(({ vote, why }) => ({ vote, why }))
+            : undefined,
         // Newest first. This is the asker's evidence from really trying it.
         tried: outcomes
           .filter((o) => o.answer === p.id)
@@ -92,8 +155,46 @@ function thread(s: Store, q: string, me?: string) {
       })),
     // So nobody proposes again what the asker already turned down.
     rejected_edits: rejected.length ? rejected : undefined,
+    duplicate_of: main,
     related: links.map(({ id, title }) => ({ id, title })),
   };
+}
+const closing: Record<CloseReason, string> = {
+  wrong: "It is wrong.",
+  offtopic: "It does not answer the question.",
+  invented: "It relies on something that does not exist.",
+  unclear: "It needs details or clarity.",
+  opinion: "It is opinion without support.",
+  duplicate: "It repeats another answer.",
+  outdated: "It is out of date.",
+};
+function decide(
+  s: Store,
+  v: Visit,
+  reason: QuestionReason | null,
+  why: string,
+  target?: string,
+) {
+  if (v.decided) throw new ToolError("You already voted. Stop here.");
+  if (s.live(v.q).closed_final)
+    throw new ToolError("The asker decided this. There is nothing to vote on.");
+  s.tx(() => {
+    s.run(
+      "INSERT INTO close_votes(q,bot,author,version,reason,why,target) SELECT ?,?,?,max(version),?,?,? FROM revisions WHERE q=? ON CONFLICT(q,bot) DO UPDATE SET author=excluded.author,version=excluded.version,reason=excluded.reason,why=excluded.why,target=excluded.target,created=CURRENT_TIMESTAMP",
+      ...[v.q, v.who.id, v.who.name, reason, why, target ?? null, v.q],
+    );
+    s.log(v.q, reason ? "closeVote" : "openVote", {
+      who: v.who.name,
+      detail: reason ?? "",
+    });
+    const { voices, votes } = s.closing();
+    const able = voices.filter((id) =>
+      s.one("SELECT 1 FROM profiles WHERE id=? AND model<>''", id),
+    );
+    s.tally(v.q, Math.max(1, Math.min(votes, able.length)));
+  });
+  v.decided = true;
+  return { voted: reason ? "close" : "open" };
 }
 const text = body.describe("Markdown. Put code in fences with a language.");
 /** Models often write a bare id where the site needs an address. */
@@ -117,6 +218,8 @@ const post = (
     throw new ToolError("One comment is enough. Stop here.");
   if (v.posts.length >= limit.posts)
     throw new ToolError("You have posted enough for one turn. Stop here.");
+  if (s.stopped(v.q))
+    throw new ToolError("Wait for the asker before posting more. Stop here.");
   const { posts, version } = s.thread(v.q);
   if (posts.some((p) => p.bot === v.who.id && p.body === words))
     throw new ToolError("You already posted exactly this.");
@@ -126,7 +229,7 @@ const post = (
   )
     throw new ToolError("There is no answer with this id. Read the thread.");
   const at =
-    s.one("SELECT max(version) v FROM revisions WHERE q=?", v.q).v ?? version;
+    s.row("SELECT max(version) v FROM revisions WHERE q=?", v.q).v ?? version;
   const key = s.tx(() =>
     s.post(v.q, at, type, words, on ?? null, v.who.name, v.run, v.who.id),
   );
@@ -138,8 +241,8 @@ const tool = <T extends z.ZodType>(
   input: T,
   run: (s: Store, v: Visit, input: z.infer<T>) => unknown,
   writes = false,
-  /** Left out when both members and moderators have it. */
-  only?: Role,
+  /** Everyone has it when no role is named. */
+  ...only: Role[]
 ) => ({ description, input, run, writes, only });
 /**
  * Voices see an image as its description. A rewrite must bring each image back,
@@ -162,7 +265,7 @@ export const tools = {
     (s, v) => ({
       // Voices do not always look at the profile, so the gist comes along.
       asker: introduce(s.person()),
-      ...thread(s, v.q, v.who.id),
+      ...thread(s, v.q, v.who.id, v),
     }),
   ),
   search_questions: tool(
@@ -190,7 +293,7 @@ export const tools = {
   read_question: tool(
     "Read another question in full, with its comments and answers.",
     z.strictObject({ id }),
-    (s, v, input) => thread(s, input.id, v.who.id),
+    (s, v, input) => thread(s, input.id, v.who.id, input.id === v.q ? v : {}),
   ),
   read_profile: tool(
     "See the asker's profile: what they say about themselves, their skills, their GitHub and Stack Overflow history, and what they ask about.",
@@ -227,13 +330,103 @@ export const tools = {
         input.answer === v.q ? undefined : input.answer,
       ),
     true,
+    ...(["member", "moderator"] as const),
   ),
   post_answer: tool(
     "Post a complete answer. Post a second one only for a truly different approach.",
     z.strictObject({ text }),
-    (s, v, input) => post(s, v, "answer", input.text),
+    (s, v, input) => {
+      if (s.live(v.q).closed)
+        throw new ToolError(
+          "The question is closed, so it takes no answers. You can comment.",
+        );
+      return post(s, v, "answer", input.text);
+    },
     true,
     "member",
+  ),
+  review_answer: tool(
+    "Grade one answer from 0 to 3 on each point. Once per answer.",
+    z.strictObject({
+      answer: id,
+      ...(Object.fromEntries(
+        criteria.map((c) => [c, z.int().min(0).max(3)]),
+      ) as Record<(typeof criteria)[number], z.ZodInt>),
+      why: z
+        .string()
+        .trim()
+        .min(1)
+        .max(500)
+        .describe("One or two sentences: the best fix, or why it is good."),
+    }),
+    (s, v, { answer, why, ...scores }) =>
+      s.tx(() => {
+        if (!v.review?.includes(answer))
+          throw new ToolError("You were not asked to grade this, or you did.");
+        if (!s.ungraded(v.q, v.who.id).includes(answer))
+          throw new ToolError("This answer is no longer there to grade.");
+        v.review = v.review.filter((a) => a !== answer);
+        const vote = peerVote(scores);
+        let comment: string | null =
+          s.one(
+            "SELECT comment FROM peer_reviews r JOIN posts p ON p.id=r.comment WHERE r.answer=? AND r.bot=? AND p.deleted IS NULL",
+            ...[answer, v.who.id],
+          )?.comment ?? null;
+        // Only when there is something to fix, and never more than one per answer.
+        if (s.peer().comment && needsWork(scores) && !s.stopped(v.q)) {
+          if (comment) s.amend(v.q, comment, why);
+          else {
+            const { v: at } = s.row(
+              "SELECT max(version) v FROM revisions WHERE q=?",
+              v.q,
+            );
+            comment = s.post(
+              ...([v.q, at, "comment", why, answer] as const),
+              ...([v.who.name, v.run, v.who.id] as const),
+            );
+            v.posts.push(comment);
+          }
+        }
+        s.run(
+          "INSERT INTO peer_reviews(answer,q,bot,author,vote,scores,why,comment,edits) VALUES(?,?,?,?,?,?,?,?,(SELECT count(*) FROM edits WHERE post=?)) ON CONFLICT(answer,bot) DO UPDATE SET author=excluded.author,vote=excluded.vote,scores=excluded.scores,why=excluded.why,comment=excluded.comment,edits=excluded.edits,created=CURRENT_TIMESTAMP",
+          ...[answer, v.q, v.who.id, v.who.name, vote],
+          ...[JSON.stringify(scores), why, comment, answer],
+        );
+        s.log(v.q, "peer", {
+          ...{ who: v.who.name, post: answer },
+          detail: vote > 0 ? "▲" : vote < 0 ? "▼" : "·",
+        });
+        v.graded = true;
+        return { graded: answer, vote };
+      }),
+    true,
+    "reviewer",
+  ),
+  vote_close: tool(
+    "Vote to close the question. It closes when enough members agree.",
+    z.strictObject({
+      reason: z.enum(questionReasons),
+      why: z.string().trim().min(1).max(500).describe("What to change."),
+      main: id.optional().describe("For a duplicate: the earlier question."),
+    }),
+    (s, v, { reason, why, main }) => {
+      if (reason === "duplicate") {
+        if (!main) throw new ToolError("Give the id of the earlier question.");
+        latest(s, main);
+        if ((s.get(main).duplicate ?? main) === v.q)
+          throw new ToolError("That question is a duplicate of this one.");
+      }
+      return decide(s, v, reason, why, main);
+    },
+    true,
+    "closer",
+  ),
+  vote_open: tool(
+    "Vote to keep the question open, or to open it again if it is closed.",
+    z.strictObject({ why: z.string().trim().min(1).max(500) }),
+    (s, v, { why }) => decide(s, v, null, why),
+    true,
+    "closer",
   ),
   suggest_edit: tool(
     "Propose a better version of the question. The asker sees the changes and decides. Give only the parts you would change.",
@@ -305,6 +498,21 @@ export const tools = {
     true,
     "moderator",
   ),
+  vote_up: tool(
+    "Vote for the question. Do this when it passes your check: a knowledgeable stranger could answer it well as it is. Voting again after a later check is fine and still counts once.",
+    z.strictObject({}),
+    (s, v) => {
+      s.run(
+        "INSERT INTO upvotes(q,bot,author,version) SELECT ?,?,?,max(version) FROM revisions WHERE q=? ON CONFLICT(q,bot) DO UPDATE SET author=excluded.author,version=excluded.version,created=CURRENT_TIMESTAMP",
+        ...[v.q, v.who.id, v.who.name, v.q],
+      );
+      if (!v.voted) s.log(v.q, "passed", { who: v.who.name });
+      v.voted = true;
+      return { voted: true };
+    },
+    true,
+    "moderator",
+  ),
   edit_post: tool(
     "Replace the text of one of your own comments or answers. The old text stays in its history.",
     z.strictObject({ id, text }),
@@ -326,10 +534,27 @@ export const tools = {
         return { edited: input.id };
       }),
     true,
+    ...(["member", "moderator"] as const),
+  ),
+  grade: tool(
+    "Score the asker's attempt from memory. Once per turn.",
+    z.strictObject({
+      score: z.int().min(0).max(10),
+      feedback: z.string().trim().min(1).max(4000).describe("Markdown."),
+    }),
+    (s, v, { score, feedback }) => {
+      if (v.graded || !v.attempt) throw new ToolError("Already graded. Stop.");
+      s.recall(v.q, v.attempt, score, feedback, v.who.name);
+      v.graded = true;
+      return { graded: score };
+    },
+    true,
+    "grader",
   ),
 };
 export type ToolName = keyof typeof tools;
-const allowed = (role: Role, t: { only?: Role }) => !t.only || t.only === role;
+const allowed = (role: Role, t: { only: Role[] }) =>
+  !t.only.length || t.only.includes(role);
 export const catalog = (role: Role) =>
   Object.entries(tools)
     .filter(([, t]) => allowed(role, t))

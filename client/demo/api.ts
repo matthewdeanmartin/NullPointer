@@ -3,7 +3,7 @@ import {
   blank,
   withoutImages,
   type Draft,
-  type Post,
+  type Following,
   type Profile,
   type Similar,
   type Summary,
@@ -12,6 +12,16 @@ import {
 import { nobody, type Person } from "../../contracts/person.ts";
 import { defaults } from "../../contracts/prompts.ts";
 import { keywords, parseQuery, type State } from "../../contracts/query.ts";
+import {
+  bountySizes,
+  myReputation,
+  queues,
+  rest,
+  standings,
+  type QuestionFact,
+} from "../../contracts/reputation.ts";
+import type { Happening } from "../../contracts/timeline.ts";
+import { noClosing, noPeers, usualLimits } from "../../contracts/review.ts";
 import { wakes } from "../../contracts/wake.ts";
 import { seeds } from "./seed";
 import { consider } from "./socrates";
@@ -20,16 +30,20 @@ import { consider } from "./socrates";
  * Takes the place of client/api.ts in the public demo. It answers the same
  * calls from memory in this browser, so the pages are the real ones.
  */
-export const demo = true;
+export const demo: boolean = true;
 export const outdated = signal(false);
 export const service = signal(false);
 export const desktop = signal("");
 
 type Question = Omit<
   Thread,
-  keyof Draft | "status" | "verified" | "count" | "suggestions"
+  | keyof Draft
+  | ("status" | "verified" | "count" | "score" | "suggestions")
+  | ("repeats" | "main" | "recalls")
 > & {
   draft: Draft;
+  recalls: (Thread["recalls"][number] & { days: number })[];
+  events: Happening[];
 };
 interface State0 {
   questions: Question[];
@@ -40,6 +54,7 @@ interface State0 {
   prompts: typeof defaults;
   descriptions: Record<string, string>;
   synonyms: { alias: string; tag: string }[];
+  following: Following;
 }
 const socrates: Profile = {
   id: "socrates",
@@ -71,11 +86,15 @@ function begin(): State0 {
       ...{ updated: at(40), viewed: at(41), deleted: null },
       bookmark: Number(!!s.saved),
       published: 0,
-      accepted: s.accepted === undefined ? null : ids[s.accepted],
+      ...{ vote: 0, voters: s.voters ?? [] },
+      ...{ duplicate: null, bounties: [], recalls: [] },
+      ...{ closed: null, closed_note: "", closed_final: 0, redeemed: 0 },
+      ...{ closeVotes: [], peers: [], events: [] },
+      accepted: s.accepted === undefined ? null : ids[s.accepted]!,
       revisions: [{ ...s.draft, version: 1, created: at(0) }],
       posts: s.posts.map((p, i) => ({
-        id: ids[i],
-        parent: p.on === undefined ? null : ids[p.on],
+        id: ids[i]!,
+        parent: p.on === undefined ? null : ids[p.on]!,
         type: p.answer ? "answer" : "comment",
         author: p.by,
         version: 1,
@@ -85,10 +104,10 @@ function begin(): State0 {
         bot: p.by === "me" ? null : p.by.toLowerCase(),
         history: p.was ? [p.was] : [],
         vote: p.vote ?? 0,
-        deleted: null,
+        ...{ deleted: null, closed: null, closed_note: "" },
       })),
       outcomes: (s.outcomes ?? []).map((o, i) => ({
-        ...{ answer: ids[o.on], result: o.result },
+        ...{ answer: ids[o.on]!, result: o.result },
         ...{ environment: o.environment, note: o.note },
         created: at(38 - i * 6),
       })),
@@ -114,9 +133,10 @@ function begin(): State0 {
       sqlite: "The embedded database. Say which version and platform.",
     },
     synonyms: [{ alias: "sqlite3", tag: "sqlite" }],
+    following: { watched: [], ignored: [] },
   };
 }
-const key = "nullpointer-demo-2";
+const key = "nullpointer-demo-6";
 function load(): State0 {
   try {
     const saved = localStorage.getItem(key);
@@ -158,9 +178,9 @@ function summary(q: Question): Summary {
     .at(-1);
   const waiting =
     last?.bot &&
-    last.created >= q.revisions[0]?.created &&
+    last.created >= (q.revisions[0]?.created ?? "") &&
     !live.some((p) => p.type === "answer" && p.bot === last.bot);
-  const answers = live.filter((p) => p.type === "answer");
+  const answers = live.filter((p) => p.type === "answer" && !p.closed);
   return {
     ...q.draft,
     ...{ id: q.id, version: q.version, updated: q.updated },
@@ -173,6 +193,11 @@ function summary(q: Question): Summary {
       ),
     ),
     count: answers.length,
+    ...{ vote: q.vote, score: q.vote + q.voters.length },
+    duplicate: q.duplicate,
+    ...{ closed: q.closed, closed_note: q.closed_note },
+    ...{ closed_final: q.closed_final, redeemed: q.redeemed },
+    repeats: state.questions.filter((x) => x.duplicate === q.id).length,
   };
 }
 const find = (id: string) => {
@@ -190,6 +215,12 @@ const thread = (q: Question): Thread =>
     ...summary(q),
     ...{ posts: q.posts, revisions: q.revisions, outcomes: q.outcomes },
     suggestions: [],
+    voters: q.voters,
+    ...{ bounties: q.bounties, recalls: q.recalls },
+    ...{ closeVotes: q.closeVotes, peers: q.peers },
+    main: state.questions
+      .filter((x) => x.id === q.duplicate && !x.deleted)
+      .map((x) => ({ id: x.id, title: x.draft.title }))[0],
     runs: q.runs,
     links: q.links.flatMap(({ id }) => {
       const other = state.questions.find((x) => x.id === id && !x.deleted);
@@ -226,6 +257,8 @@ const holds: Record<State, (r: Summary) => unknown> = {
   draft: (r) => r.status === "draft",
   submitted: (r) => r.status === "submitted",
   waiting: (r) => r.status === "revise",
+  duplicate: (r) => r.duplicate,
+  closed: (r) => r.closed,
   deleted: (r) => r.deleted,
 };
 function list(term: string, literal: boolean): Summary[] {
@@ -304,7 +337,7 @@ function similar(text: string, except?: string): Similar[] {
           post: d.post,
         }))
         .sort((a, b) => b.value - a.value)[0];
-      return best.value ? [{ q, ...best }] : [];
+      return best?.value ? [{ q, ...best }] : [];
     });
     const weight = Math.log(1 + (pool.length + 1) / Math.max(1, each.length));
     possible += weight;
@@ -325,10 +358,35 @@ function similar(text: string, except?: string): Similar[] {
     })
     .filter((s) => s.title.trim());
 }
+/** The server counts from the same facts, so the rules exist only once. */
+const facts = () =>
+  state.questions
+    .filter((q) => !q.deleted)
+    .map((q): QuestionFact => {
+      const { status, repeats } = summary(q);
+      return {
+        ...{ id: q.id, title: q.draft.title, tags: q.draft.tags, repeats },
+        ...{ created: q.created, posted: q.revisions.length > 0 },
+        ...{ waiting: status === "revise", duplicate: !!q.duplicate },
+        // Only the author closes things here.
+        ...{ closed: !!q.closed, condemned: false, redeemed: false },
+        upvotes: q.voters.length,
+        spent: q.bounties.reduce((n, b) => n + b.amount, 0),
+        recalls: [...q.recalls].reverse(),
+        answers: q.posts
+          .filter((p) => p.type === "answer" && !p.deleted)
+          .map((p) => ({
+            ...{ id: p.id, bot: p.bot, author: p.author, vote: p.vote },
+            ...{ created: p.created, closed: !!p.closed },
+            accepted: q.accepted === p.id,
+            bounty: q.bounties
+              .filter((b) => b.answer === p.id)
+              .reduce((n, b) => n + b.amount, 0),
+            outcomes: q.outcomes.filter((o) => o.answer === p.id).reverse(),
+          })),
+      };
+    });
 function account() {
-  const rows = state.questions
-    .filter((q) => !q.deleted && q.revisions.length)
-    .map(summary);
   const replies = state.questions
     .filter((q) => !q.deleted)
     .flatMap((q) =>
@@ -342,21 +400,63 @@ function account() {
     active: "socrates",
     inbox: replies.map((p, i) => ({ ...p, seq: replies.length - i })),
     read: Math.min(state.read, 1e9),
-    stats: {
-      questions: rows.length,
-      verified: rows.filter((r) => r.verified).length,
-      accepted: rows.filter((r) => r.accepted).length,
-      own: state.questions
-        .flatMap((q) => q.posts)
-        .filter((p) => p.type === "answer" && !p.bot && !p.deleted).length,
-    },
+    ...standings(facts()),
   });
+}
+function following(): Following {
+  const watched = canonical(state.following.watched);
+  const ignored = canonical(state.following.ignored);
+  return { watched, ignored: ignored.filter((t) => !watched.includes(t)) };
+}
+function log(
+  q: Question,
+  kind: Happening["kind"],
+  more: Partial<Happening> = {},
+) {
+  q.events.push({
+    ...{ at: stamp(), kind, who: null, post: null, detail: "", ...more },
+  });
+}
+function timeline(q: Question): Happening[] {
+  const say = (
+    at: string,
+    kind: Happening["kind"],
+    more: Partial<Happening> = {},
+  ) => ({ at, kind, who: null, post: null, detail: "", ...more });
+  return [
+    ...q.revisions
+      .toReversed()
+      .map((r) => say(r.created, "revision", { detail: String(r.version) })),
+    ...q.posts.map((p) =>
+      say(p.created, p.type, {
+        ...{ who: p.bot && p.author, post: p.id },
+        detail: p.body.slice(0, 120),
+      }),
+    ),
+    ...q.outcomes
+      .toReversed()
+      .map((o) =>
+        say(o.created, "outcome", { post: o.answer, detail: o.result }),
+      ),
+    ...q.bounties
+      .toReversed()
+      .map((b) => say(b.created, "bounty", { detail: String(b.amount) })),
+    ...q.recalls
+      .toReversed()
+      .map((r) => say(r.created, "recall", { detail: r.score + "/10" })),
+    ...q.events,
+  ]
+    .map((h, i) => ({ h, i }))
+    .sort((a, b) => (a.h.at === b.h.at ? b.i - a.i : a.h.at < b.h.at ? 1 : -1))
+    .map(({ h }) => h);
 }
 const settings = () => ({
   ...{ autodetect: false, paths: { claude: "", codex: "" } },
   ...{ prompts: copy(state.prompts), defaults, about: state.about },
   person: copy(state.person),
   moderation: { voice: "", auto: false },
+  ...{ peer: noPeers, closing: noClosing, limits: usualLimits },
+  following: copy(following()),
 });
 function archive(params: URLSearchParams) {
   const term = (params.get("term") ?? "").trim();
@@ -368,6 +468,7 @@ function archive(params: URLSearchParams) {
     items: list(term, literal),
     problems: literal ? [] : parseQuery(term).problems,
     synonyms: state.synonyms,
+    following: following(),
     deleted: state.questions.length - open.length,
     tags: names
       .map((tag, i) => {
@@ -375,7 +476,7 @@ function archive(params: URLSearchParams) {
         return {
           ...{ tag, firstSeen: i, total: with_.length },
           description: state.descriptions[tag] ?? "",
-          example: with_[0].draft.title,
+          example: with_[0]?.draft.title ?? "",
           week: with_.filter((q) => q.updated >= week).length,
         };
       })
@@ -402,8 +503,14 @@ function turn(q: Question, reason: string, parent: string | null = null) {
       const move = consider(thread(q), "socrates", reason, parent);
       const { tool, ...input } = move;
       let id = crypto.randomUUID() as string;
-      if (move.tool === "edit_post") {
+      if (reason === "check")
+        q.voters = q.voters.filter((v) => v !== "Socrates");
+      if (move.tool === "vote_up") {
+        q.voters.push("Socrates");
+        log(q, "passed", { who: "Socrates" });
+      } else if (move.tool === "edit_post") {
         id = move.id;
+        log(q, "edit", { who: "Socrates", post: id });
         const old = q.posts.find((p) => p.id === id)!;
         old.history.push(old.body);
         old.body = move.text;
@@ -414,6 +521,7 @@ function turn(q: Question, reason: string, parent: string | null = null) {
           parent: (move.tool === "post_comment" && move.answer) || null,
           ...{ author: "Socrates", bot: "socrates", run: run.key },
           ...{ history: [], vote: 0, deleted: null },
+          ...{ closed: null, closed_note: "" },
         });
       q.updated = stamp();
       run.state = "done";
@@ -427,7 +535,7 @@ function turn(q: Question, reason: string, parent: string | null = null) {
             output: JSON.stringify({
               title: q.draft.title,
               details: withoutImages(q.draft.body),
-              posts: q.posts.length - (move.tool === "edit_post" ? 0 : 1),
+              posts: q.posts.length - (/^post_/.test(move.tool) ? 1 : 0),
             }),
           },
           { tool, input, output: JSON.stringify({ id }) },
@@ -437,28 +545,80 @@ function turn(q: Question, reason: string, parent: string | null = null) {
     }),
   );
 }
+function award(q: Question, answer: string) {
+  const open = q.bounties.find((b) => !b.answer);
+  if (!open || !q.posts.find((p) => p.id === answer)?.bot) return false;
+  open.answer = answer;
+  log(q, "award", { post: answer });
+  return true;
+}
 function act(q: Question, a: any) {
   const answer = (id: string) => {
     const p = q.posts.find((x) => x.id === id && x.type === "answer");
-    if (!p || p.deleted) throw refuse();
+    if (!p || p.deleted || (p.closed && a.action !== "close")) throw refuse();
     return p;
   };
-  if (a.action !== "bookmark" && a.action !== "vote") q.updated = stamp();
+  if (!["bookmark", "vote", "read"].includes(a.action)) q.updated = stamp();
   switch (a.action) {
     case "bookmark":
       q.bookmark = Number(a.value);
       break;
     case "vote":
-      answer(a.answer).vote = a.value;
+      (a.answer ? answer(a.answer) : q).vote = a.value;
+      log(q, "vote", {
+        post: a.answer,
+        detail: a.value > 0 ? "▲" : a.value < 0 ? "▼" : "–",
+      });
       break;
+    case "read": {
+      const c = q.posts.find((p) => p.id === a.comment && p.bot);
+      if (c?.type !== "comment" || c.deleted) throw refuse();
+      c.vote = Number(a.value);
+      break;
+    }
     case "accept":
+      log(q, a.answer ? "accept" : "unaccept", {
+        post: a.answer ?? q.accepted,
+      });
       q.accepted = a.answer && answer(a.answer).id;
+      break;
+    case "close": {
+      const p = answer(a.answer);
+      p.closed = a.reason;
+      p.closed_note = a.reason ? (a.note ?? "") : "";
+      log(q, a.reason ? "closeAnswer" : "reopenAnswer", {
+        ...{ post: p.id, detail: a.reason ?? "" },
+      });
+      if (a.reason && q.accepted === p.id) q.accepted = null;
+      break;
+    }
+    case "closeQuestion":
+      q.closed = a.reason;
+      q.closed_note = a.reason ? (a.note ?? "") : "";
+      q.closed_final = 1;
+      log(q, a.reason ? "close" : "reopen", { detail: a.reason ?? "" });
+      break;
+    case "duplicate": {
+      if (!a.target) {
+        q.duplicate = null;
+        log(q, "unique");
+        break;
+      }
+      const main = live(live(a.target).duplicate ?? a.target).id;
+      if (main === q.id) throw refuse();
+      for (const x of state.questions)
+        if (x === q || x.duplicate === q.id) x.duplicate = main;
+      log(q, "duplicate", { detail: find(main).draft.title });
+      break;
+    }
+    case "award":
+      if (!award(q, answer(a.answer).id)) throw refuse();
       break;
     case "link":
       for (const [from, to] of [
         [q, find(a.target)],
         [find(a.target), q],
-      ])
+      ] as const)
         if (!from.links.some((l) => l.id === to.id))
           from.links.push({ id: to.id, title: "" });
       break;
@@ -467,6 +627,7 @@ function act(q: Question, a: any) {
       if (!p) throw refuse();
       p.history.push(p.body);
       p.body = a.body;
+      log(q, "edit", { post: p.id });
       break;
     }
     case "outcome": {
@@ -475,6 +636,7 @@ function act(q: Question, a: any) {
       q.outcomes.unshift({
         ...{ answer: a.answer, result, environment, note, created: stamp() },
       });
+      if (result === "worked") award(q, a.answer);
       if (result !== "worked" && target.bot === "socrates") turn(q, "failed");
       break;
     }
@@ -482,12 +644,12 @@ function act(q: Question, a: any) {
       submit(q);
       const called =
         a.type === "comment" &&
-        wakes(a.body, a.parent, q.posts as Post[], [socrates]).length;
+        wakes(a.body, a.parent, q.posts, [socrates]).length;
       q.posts.push({
         ...{ id: crypto.randomUUID(), type: a.type, parent: a.parent },
         ...{ author: "me", bot: null, run: null, version: q.version },
         ...{ body: a.body.trim(), created: stamp(), history: [] },
-        ...{ vote: 0, deleted: null },
+        ...{ vote: 0, deleted: null, closed: null, closed_note: "" },
       });
       if (called) turn(q, "reply", a.parent);
     }
@@ -506,14 +668,17 @@ function question(id: string, verb: string, data: any) {
     q.viewed = stamp();
     return thread(q);
   }
+  if (verb === "timeline") return copy(timeline(find(id)));
   if (verb === "restore" && !data.post) {
     const q = find(id);
     q.deleted = null;
+    log(q, "restore");
     return thread(q);
   }
   if (verb === "purge") {
     if (!find(id).deleted) throw refuse();
     state.questions = state.questions.filter((q) => q.id !== id);
+    for (const q of state.questions) if (q.duplicate === id) q.duplicate = null;
     return { ok: true };
   }
   const q = live(id);
@@ -528,9 +693,35 @@ function question(id: string, verb: string, data: any) {
       submit(q);
       break;
     case "turn":
+      if (q.closed) throw refuse();
       submit(q);
       turn(q, "asked");
       break;
+    case "bounty":
+      if (
+        q.closed ||
+        summary(q).verified ||
+        !bountySizes.includes(data.amount) ||
+        q.bounties.some((b) => !b.answer) ||
+        myReputation(standings(facts()).stats) < data.amount
+      )
+        throw refuse();
+      q.bounties.unshift({
+        ...{ amount: data.amount, answer: null, created: stamp() },
+      });
+      turn(q, "asked");
+      break;
+    case "recall": {
+      // Socrates only asks questions, so grading by a voice needs the app.
+      if (data.score === undefined) throw needsApp();
+      if (!summary(q).verified) throw refuse();
+      const { attempt, score } = data;
+      q.recalls.unshift({
+        ...{ attempt, score, author: null, feedback: "", created: stamp() },
+        days: rest(score, q.recalls[0]?.days),
+      });
+      break;
+    }
     case "moderate":
       submit(q);
       turn(q, "check");
@@ -539,12 +730,14 @@ function question(id: string, verb: string, data: any) {
       act(q, data);
       break;
     case "delete":
+      log(q, "delete", { post: data.post ?? null });
       if (data.post) {
         q.posts.find((p) => p.id === data.post)!.deleted = stamp();
         if (q.accepted === data.post) q.accepted = null;
       } else q.deleted = stamp();
       break;
     case "restore":
+      log(q, "restore", { post: data.post });
       q.posts.find((p) => p.id === data.post)!.deleted = null;
       break;
     default:
@@ -566,12 +759,16 @@ function answerCall(path: string, data: any): unknown {
       return account();
     case "archive":
       return archive(url.searchParams);
+    case "review":
+      return queues(facts());
     case "similar":
       return similar(data.text, data.except);
     case "settings":
+      if (data?.following) state.following = data.following;
       if (data?.about !== undefined) state.about = data.about;
       if (data?.person) state.person = data.person;
-      if (data?.moderation) throw needsApp();
+      if (data?.moderation || data?.peer || data?.closing || data?.limits)
+        throw needsApp();
       for (const [k, v] of Object.entries(data?.prompts ?? {})) {
         const name = k as keyof typeof defaults;
         state.prompts[name] = String(v) || defaults[name];
@@ -586,6 +783,10 @@ function answerCall(path: string, data: any): unknown {
         ...{ id: data.key, version: 1, draft: copy(blank) },
         ...{ created: at, updated: at, viewed: at, deleted: null },
         ...{ bookmark: 0, published: 0, accepted: null, revisions: [] },
+        ...{ vote: 0, voters: [], duplicate: null },
+        ...{ bounties: [], recalls: [], closeVotes: [], peers: [] },
+        events: [],
+        ...{ closed: null, closed_note: "", closed_final: 0, redeemed: 0 },
         ...{ posts: [], outcomes: [], runs: [], links: [] },
       });
       if (data.source)
@@ -602,7 +803,7 @@ function answerCall(path: string, data: any): unknown {
       if (id === "separate")
         state.synonyms = state.synonyms.filter((s) => s.alias !== data.alias);
       else if (id === "merge") {
-        const into = canonical([data.into])[0];
+        const into = canonical([data.into])[0]!;
         if (into === data.from) throw refuse();
         for (const { draft } of state.questions)
           draft.tags = [

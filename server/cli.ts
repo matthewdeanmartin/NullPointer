@@ -89,6 +89,8 @@ function collect(child: ChildProcess, signal: AbortSignal, input = "") {
       let err = "";
       const stop = () => {
         child.kill();
+        // An abort's reason is already an error.
+        // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
         reject(signal.reason);
       };
       if (signal.aborted) return stop();
@@ -204,8 +206,8 @@ export function signIn() {
       if (current) return false;
       last = undefined;
       const child = start(path, [...args], home, env);
-      child.stdout!.resume();
-      child.stderr!.resume();
+      child.stdout.resume();
+      child.stderr.resume();
       current = { name, child };
       const timer = setTimeout(() => child.kill(), 10 * 60_000);
       const done = (ok: boolean) => {

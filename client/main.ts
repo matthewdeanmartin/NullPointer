@@ -14,8 +14,9 @@ import { Workspace } from "./workspace";
   imports: [RouterOutlet],
   template: "<router-outlet />",
 })
+// eslint-disable-next-line @typescript-eslint/no-extraneous-class -- the page itself
 class Root {}
-bootstrapApplication(Root, {
+void bootstrapApplication(Root, {
   providers: [
     provideRouter(
       [
@@ -24,6 +25,7 @@ bootstrapApplication(Root, {
           "tags",
           "users",
           "saved",
+          "review",
           "settings",
           "publish",
           "inbox",

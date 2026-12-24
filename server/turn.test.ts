@@ -52,8 +52,8 @@ beforeEach(async () => {
   ])
     ctx.s.run(
       "INSERT INTO profiles VALUES(?,?,'claude','sonnet','','','')",
-      id,
-      name,
+      id!,
+      name!,
     );
 });
 afterEach(async () => {
@@ -109,10 +109,10 @@ it("asks, hears the reply, then answers with the comments in view", async () => 
     ["comment", "me", null],
     ["answer", "Pat", pat],
   ]);
-  expect(posts[2].body).toBe("You said: The loop");
+  expect(posts[2]!.body).toBe("You said: The loop");
   expect(status).toBe("submitted");
   // The author can look afterwards at what was said and done.
-  const seen = JSON.parse(runs[0].result!);
+  const seen = JSON.parse(runs[0]!.result!);
   expect(seen.calls.map((c: any) => c.tool)).toEqual([
     "read_thread",
     "post_answer",
@@ -147,7 +147,7 @@ it("lets one turn post several times, edit its own work and nothing else", async
     "B",
     "On the question",
   ]);
-  expect(posts[1].history).toEqual(["A"]);
+  expect(posts[1]!.history).toEqual(["A"]);
   expect(results.slice(2).filter((r) => r.error)).toHaveLength(5);
 });
 it("reads past questions and the profile, but not drafts or deleted ones", async () => {
@@ -214,15 +214,75 @@ it("suggests an edit the author can use, and cannot answer or change anything", 
   expect(posts).toEqual([]);
   expect([title, version]).toEqual(["Help", 1]);
   expect(suggestions).toHaveLength(1);
-  expect(suggestions[0].content).toEqual({
+  expect(suggestions[0]!.content).toEqual({
     ...{ title: "Why did it break?", body: picture + "\n\nIt broke" },
   });
-  expect(runs[0].role).toBe("moderator");
-  expect(turnsTaken[0].system).toContain("You are the moderator");
-  const { id } = suggestions[0];
+  expect(runs[0]!.role).toBe("moderator");
+  expect(turnsTaken[0]!.system).toContain("You are the moderator");
+  const { id } = suggestions[0]!;
   await send(`q/${q}/suggestion`, { id, state: "used" });
   await send(`q/${q}/suggestion`, { id, state: "dismissed" }, 409);
   expect(ctx.s.thread(q).suggestions).toEqual([]);
+});
+it("votes for a question that passes, and takes it back when it no longer does", async () => {
+  const q = add({ title: "Good?" });
+  const check = async (voice: string, passes: boolean) => {
+    await send("settings", { moderation: { voice, auto: false } });
+    act = async (tool) => {
+      if (!passes) await tool("post_comment", { text: "Which version?" });
+      else for (const _ of [1, 2]) await tool("vote_up");
+    };
+    await send(`q/${q}/moderate`, {});
+    await settle();
+  };
+  const now = async () => {
+    const { voters, score } = ctx.s.thread(q);
+    return [voters, score, (await send("account")).stats.upvotes];
+  };
+  await check(pat, true);
+  await check(pat, true);
+  expect(await now()).toEqual([["Pat"], 1, 1]);
+  await check(sam, true);
+  expect(await now()).toEqual([["Pat", "Sam I Am"], 2, 2]);
+  await check(pat, false);
+  expect(await now()).toEqual([["Sam I Am"], 1, 1]);
+  await check(pat, true);
+  expect((await now())[1]).toBe(2);
+  // A check that says nothing changes nothing.
+  act = async () => {};
+  await send(`q/${q}/moderate`, {});
+  await settle();
+  expect((await now())[1]).toBe(2);
+  // Only moderators vote.
+  let refused: any;
+  act = async (tool) => (refused = await tool("vote_up"));
+  await send(`q/${q}/turn`, { who: pat });
+  await settle();
+  expect(refused.error).toBeTruthy();
+  ctx.s.tx(() => ctx.s.remove(q));
+  expect((await send("account")).stats.upvotes).toBe(0);
+  ctx.s.purge(q);
+  expect(ctx.s.all("SELECT * FROM upvotes")).toEqual([]);
+});
+it("gives each voice reputation for its answers", async () => {
+  const q = add({ title: "Compare" });
+  act = async (tool, t) => tool("post_answer", { text: "By " + t.who.name });
+  for (const who of [pat, sam]) await send(`q/${q}/turn`, { who });
+  await settle();
+  const [a, b] = [pat, sam].map(
+    (who) => ctx.s.thread(q).posts.find((p) => p.bot === who)!.id,
+  );
+  const vote = (answer: string | null, value: number) =>
+    send(`q/${q}/action`, { action: "vote", answer, value });
+  const earned = async () => (await send("account")).reputation;
+  await vote(a!, 1);
+  await vote(b!, -1);
+  expect(await earned()).toEqual({ [pat]: 10, [sam]: 0 });
+  await send(`q/${q}/action`, { action: "accept", answer: b });
+  expect(await earned()).toEqual({ [pat]: 10, [sam]: 13 });
+  await vote(a!, 0);
+  await send(`q/${q}/delete`, { post: b });
+  expect(await earned()).toEqual({ [pat]: 0 });
 });
 it("limits a moderator to one comment and repairs its links", async () => {
   const q = add({ title: "Again?" });
@@ -251,7 +311,7 @@ it("remembers a rejected edit, will not repeat it, and can bring it back", async
   };
   await send(`q/${q}/moderate`, {});
   await settle();
-  const { id } = ctx.s.thread(q).suggestions[0];
+  const { id } = ctx.s.thread(q).suggestions[0]!;
   await send(`q/${q}/suggestion`, { id, state: "dismissed" });
   await send(`q/${q}/moderate`, {});
   await settle();
@@ -262,7 +322,7 @@ it("remembers a rejected edit, will not repeat it, and can bring it back", async
   const thread = ctx.s.thread(q);
   expect([thread.title, thread.suggestions.length]).toEqual(["Help", 0]);
   await send(`q/${q}/suggestion`, { id: thread.rejected!, state: "open" });
-  expect(ctx.s.thread(q).suggestions[0].id).toBe(id);
+  expect(ctx.s.thread(q).suggestions[0]!.id).toBe(id);
 });
 it("keeps moderating in replies, and lets a member step in when named", async () => {
   const q = add({ title: "Slow" });
@@ -326,7 +386,7 @@ it("wakes only who the author spoke to", async () => {
   expect(turnsTaken).toHaveLength(2);
   await tried("failed");
   await settle();
-  expect(turnsTaken[2].opening).toContain("did not fully work");
+  expect(turnsTaken[2]!.opening).toContain("did not fully work");
 });
 it("picks the longest name and the latest speaker", () => {
   const [a, b] = ["Claude", "Claude Sonnet"].map((name) => ({
@@ -336,12 +396,12 @@ it("picks the longest name and the latest speaker", () => {
   const comment = (bot: string | null) =>
     ({ type: "comment", parent: null, bot, deleted: null }) as Post;
   const names = (text: string, posts: Post[] = []) =>
-    wakes(text, null, posts, [a, b]).map((p) => p.name);
+    wakes(text, null, posts, [a!, b!]).map((p) => p.name);
   expect(names("@claude sonnet hi")).toEqual(["Claude Sonnet"]);
   expect(names("@Claude, @Claude Sonnet")).toHaveLength(2);
-  expect(names("yes", [comment(a.id), comment(b.id), comment(null)])).toEqual([
-    "Claude Sonnet",
-  ]);
+  expect(names("yes", [comment(a!.id), comment(b!.id), comment(null)])).toEqual(
+    ["Claude Sonnet"],
+  );
   expect(names("yes", [comment(null)])).toEqual([]);
 });
 it("takes one more turn when the author replies while it is busy", async () => {
@@ -371,8 +431,8 @@ it("closes the door when the turn ends", async () => {
   };
   await send(`q/${q}/turn`, { who: pat });
   await settle();
-  expect(ctx.s.thread(q).runs[0].state).toBe("done");
-  expect((await rpc(turnsTaken[0].token, list)).statusCode).toBe(403);
+  expect(ctx.s.thread(q).runs[0]!.state).toBe("done");
+  expect((await rpc(turnsTaken[0]!.token, list)).statusCode).toBe(403);
 });
 it("describes a startup task that runs as the user, hidden", () => {
   const xml = definition(
@@ -418,7 +478,7 @@ it("upgrades replies from before voices had turns", () => {
       accepted: post,
       posts: [{ bot: "ollama", history: ["Before"] }],
     });
-    expect(s.one("SELECT rowid r FROM posts").r).toBe(7);
+    expect(s.one("SELECT rowid r FROM posts")!.r).toBe(7);
     expect(() => s.run("UPDATE questions SET accepted='nobody'")).toThrow();
     s.db.close();
   } finally {

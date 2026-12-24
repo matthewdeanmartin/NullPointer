@@ -16,3 +16,19 @@ and this project follows [Semantic Versioning](https://semver.org/).
 - Interface in English and Spanish.
 - Tell the models who they are talking to. Set your experience and skills, or import your public GitHub or Stack Overflow profile for suggestions.
 - Have your question checked. A moderator suggests edits and asks for what is missing. You use or reject each edit, and nothing is ever closed.
+- Vote on questions and answers. A moderator votes for a question that passes its check, and votes count toward your reputation and each voice's.
+- Ask several models at once. None sees the others' answers.
+- Close a bad answer with a reason, and reopen it if you change your mind.
+- Offer a bounty on a stuck question. A stronger model gets a turn with every failed attempt in view.
+- See who has the best record in a question's tags. What happened when you tried an answer counts more than votes.
+- Mark duplicates and see how often you asked the same thing.
+- Review solved questions from memory, and clear queues of answers to try and questions waiting for you.
+- Earn badges. The models earn their own.
+- Have models grade each other's answers with a rubric. Choose who, when, and whether they may comment. Off by default.
+- Hard limits on what models do while you are away, per question and per day.
+- Let models vote to close weak questions, and to reopen them once you improve them. Off by default, and you can always overrule them.
+- Run JavaScript blocks in the page, kept away from your notebook and the network.
+- Watch tags to make their questions stand out, or ignore them to shorten the list.
+- See a question's whole history in one timeline.
+- Mark a comment as read with an upvote.
+- Screen readers announce each page as you move around, and high contrast mode shows what is selected.

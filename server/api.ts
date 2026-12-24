@@ -13,6 +13,8 @@ import {
   profile,
   profileId,
   clis,
+  closeReasons,
+  efforts,
   apiVersion,
   isCli,
   settings,
@@ -20,6 +22,7 @@ import {
   tagName,
   type CliName,
   type Profile,
+  type RequestSpec,
   type Role,
   type Settings,
 } from "../contracts/index.ts";
@@ -49,8 +52,18 @@ import { LookupError, lookUp } from "./people.ts";
 import { defaults, prompts } from "./prompts.ts";
 import { take, turns, type Reason, type Taker } from "./turn.ts";
 import { wakes } from "../contracts/wake.ts";
+import { questionReasons } from "../contracts/review.ts";
+import {
+  bountySizes,
+  myReputation,
+  queues,
+  standings,
+} from "../contracts/reputation.ts";
 import { publish, render, siteSource } from "./site.ts";
 
+/** Only for the page that runs snippets. The rest of the site never allows this. */
+const snippetPolicy =
+  "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob:; worker-src blob:; frame-ancestors 'self'";
 const action = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("post"),
@@ -63,10 +76,28 @@ const action = z.discriminatedUnion("action", [
   z.object({ action: z.literal("accept"), answer: id.nullable() }),
   z.object({
     action: z.literal("vote"),
-    answer: id,
+    /** Null votes on the question itself. */
+    answer: id.nullable(),
     value: z.union([z.literal(-1), z.literal(0), z.literal(1)]),
   }),
   z.object({ action: z.literal("bookmark"), value: z.boolean() }),
+  // The author's mark on a voice's comment. Voices have no such vote.
+  z.object({ action: z.literal("read"), comment: id, value: z.boolean() }),
+  z.object({
+    action: z.literal("close"),
+    answer: id,
+    /** Null opens it again. */
+    reason: z.enum(closeReasons).nullable(),
+    note: z.string().trim().max(2000).default(""),
+  }),
+  z.object({
+    action: z.literal("closeQuestion"),
+    /** Null opens it again. */
+    reason: z.enum(questionReasons).exclude(["duplicate"]).nullable(),
+    note: z.string().trim().max(2000).default(""),
+  }),
+  z.object({ action: z.literal("duplicate"), target: id.nullable() }),
+  z.object({ action: z.literal("award"), answer: id }),
   z.object({ action: z.literal("link"), target: id }),
   z.object({
     action: z.literal("outcome"),
@@ -121,7 +152,9 @@ export async function api(
       "referrer-policy": "no-referrer",
       "x-content-type-options": "nosniff",
       "content-security-policy":
-        "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'",
+        req.url === "/sandbox.html"
+          ? snippetPolicy
+          : "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'",
     });
     check(
       origins.has(req.headers.host ?? "") &&
@@ -137,7 +170,14 @@ export async function api(
       );
     }
   });
-  app.setErrorHandler((err: any, req, res) => {
+  // Doing anything on a question lets its voices go on. They cannot call this:
+  // their only way in is /mcp.
+  app.addHook("preHandler", async (req) => {
+    const { url = "" } = req.routeOptions;
+    if (req.method === "POST" && url.startsWith("/api/q/:id/"))
+      s.present(z.object({ id }).parse(req.params).id);
+  });
+  app.setErrorHandler((err: any, _, res) => {
     const code = err instanceof z.ZodError ? 400 : (err.statusCode ?? 500);
     res.code(code).send({ error: code });
   });
@@ -158,18 +198,13 @@ export async function api(
       req.headers.authorization ?? "",
     )?.[1];
     check(token && !req.headers.origin, 403);
-    const message = req.body as { id?: unknown };
+    const message = req.body as { id?: unknown } | undefined;
     const reply = voices.serve(token, message);
     return message?.id === undefined ? res.code(202).send() : reply;
   });
   function account() {
-    const prefs = s.one("SELECT * FROM preferences");
-    const stats = s.one(
-      "SELECT count(*) questions,coalesce(sum(verified),0) verified, count(accepted) accepted FROM summaries WHERE deleted IS NULL AND EXISTS(SELECT 1 FROM revisions WHERE q=summaries.id)",
-    );
-    const own = s.one(
-      "SELECT count(*) answers FROM posts WHERE run IS NULL AND type='answer' AND deleted IS NULL AND q IN (SELECT id FROM questions WHERE deleted IS NULL)",
-    ).answers;
+    const prefs = s.row("SELECT * FROM preferences");
+    const { stats, ...rest } = standings(s.facts());
     const inbox = s.all(
       "SELECT p.rowid seq,p.id,p.q,p.body,p.author,p.created,json_extract(draft,'$.title') title FROM posts p JOIN questions ON questions.id=p.q WHERE p.run IS NOT NULL AND p.deleted IS NULL AND questions.deleted IS NULL ORDER BY p.rowid DESC",
     );
@@ -178,7 +213,8 @@ export async function api(
       active: prefs.active,
       inbox,
       read: prefs.inbox_read,
-      stats: { ...stats, own },
+      stats,
+      ...rest,
     };
   }
   app.get("/api/account", async () => account());
@@ -232,6 +268,10 @@ export async function api(
       about: s.setting("about"),
       person: s.person(),
       moderation: s.moderation(),
+      peer: s.peer(),
+      closing: s.closing(),
+      limits: s.limits(),
+      following: s.following(),
     };
   }
   app.get("/api/settings", async () => preferences());
@@ -250,6 +290,10 @@ export async function api(
     s.tx(() => {
       if (input.about !== undefined) put("about", input.about);
       if (input.person) put("person", JSON.stringify(input.person));
+      if (input.following) put("following", JSON.stringify(input.following));
+      if (input.peer) put("peer", JSON.stringify(input.peer));
+      if (input.limits) put("limits", JSON.stringify(input.limits));
+      if (input.closing) put("closing", JSON.stringify(input.closing));
       if (input.moderation) {
         put("moderation.voice", input.moderation.voice);
         put("moderation.auto", input.moderation.auto ? "1" : "");
@@ -269,7 +313,7 @@ export async function api(
     const input = z
       .strictObject({ source: z.enum(sources), who: z.string().max(300) })
       .parse(req.body);
-    return lookUp(input.source, input.who).catch((e) => {
+    return lookUp(input.source, input.who).catch((e: unknown) => {
       if (e instanceof LookupError) return { problem: e.message };
       throw e;
     });
@@ -309,12 +353,21 @@ export async function api(
     const { voice } = s.moderation();
     const who =
       s.one("SELECT id FROM profiles WHERE id=? AND model<>''", voice)?.id ??
-      s.one("SELECT active FROM preferences").active;
+      s.row("SELECT active FROM preferences").active;
     voices.start(q, who, "check", "moderator");
   }
   app.post("/api/q/:id/moderate", async (req) => {
     const q = z.object({ id }).parse(req.params).id;
     moderate(q);
+    voices.closers(q);
+    return s.thread(q);
+  });
+  app.post("/api/q/:id/peer", async (req) => {
+    const q = z.object({ id }).parse(req.params).id;
+    s.live(q);
+    check(s.peer().mode !== "off");
+    check(s.left() > 0, 429);
+    check(voices.peers(q));
     return s.thread(q);
   });
   app.post("/api/q/:id/suggestion", async (req) => {
@@ -340,11 +393,15 @@ export async function api(
     const input = z
       .object({ version, asking: z.boolean().optional() })
       .parse(req.body);
+    const posted = () =>
+      s.row("SELECT count(*) n FROM revisions WHERE q=?", q).n;
+    const before = posted();
     s.tx(() => s.snapshot(q, input.version));
     // Once per question. A voice about to answer asks for what it needs itself.
-    const first =
-      s.one("SELECT count(*) n FROM revisions WHERE q=?", q).n === 1;
-    if (first && !input.asking && s.moderation().auto) moderate(q);
+    const now = posted();
+    if (now === 1 && !input.asking && s.moderation().auto) moderate(q);
+    // New questions get a vote. An edit gives a closed one another chance.
+    if (now > before && (now === 1 || s.get(q).closed)) voices.closers(q);
     return s.thread(q);
   });
   app.post("/api/tag", async (req) => {
@@ -379,6 +436,7 @@ export async function api(
     return s.similar(input.text, input.except);
   });
   const starts: Record<(typeof imageTypes)[number], RegExp> = {
+    // eslint-disable-next-line no-control-regex -- the first bytes of a PNG
     "image/png": /^\x89PNG\r\n\x1a\n/,
     "image/jpeg": /^\xff\xd8\xff/,
     "image/webp": /^RIFF[\s\S]{4}WEBP/,
@@ -443,8 +501,9 @@ export async function api(
     return {
       items: s.list(term.trim(), literal === "1"),
       problems: literal === "1" ? [] : parseQuery(term).problems,
+      following: s.following(),
       synonyms: s.all("SELECT alias,tag FROM synonyms ORDER BY alias"),
-      deleted: s.one(
+      deleted: s.row(
         "SELECT count(*) n FROM questions WHERE deleted IS NOT NULL",
       ).n,
       tags: s.all(
@@ -463,6 +522,9 @@ export async function api(
     s.run("UPDATE questions SET viewed=CURRENT_TIMESTAMP WHERE id=?", q);
     return s.thread(q);
   });
+  app.get("/api/q/:id/timeline", async (req) =>
+    s.timeline(z.object({ id }).parse(req.params).id),
+  );
   app.post("/api/new", async (req) => {
     const { key, source } = z
       .object({ key: id, source: id.optional() })
@@ -506,9 +568,10 @@ export async function api(
       if ("answer" in a && a.answer)
         check(
           s.one(
-            "SELECT id FROM posts WHERE id=? AND q=? AND type='answer' AND deleted IS NULL",
+            "SELECT id FROM posts WHERE id=? AND q=? AND type='answer' AND deleted IS NULL AND (closed IS NULL OR ?)",
             a.answer,
             q,
+            Number(a.action === "close"),
           ),
         );
       switch (a.action) {
@@ -535,10 +598,57 @@ export async function api(
           );
           break;
         case "vote":
-          s.run("UPDATE posts SET vote=? WHERE id=?", a.value, a.answer);
+          if (a.answer)
+            s.run("UPDATE posts SET vote=? WHERE id=?", a.value, a.answer);
+          else s.run("UPDATE questions SET vote=? WHERE id=?", a.value, q);
+          s.logVote(q, a.answer, a.value);
+          break;
+        case "read":
+          check(
+            s.run(
+              "UPDATE posts SET vote=? WHERE id=? AND q=? AND type='comment' AND bot IS NOT NULL AND deleted IS NULL",
+              ...[Number(a.value), a.comment, q],
+            ).changes,
+          );
           break;
         case "accept":
+          s.log(q, a.answer ? "accept" : "unaccept", {
+            post: a.answer ?? s.get(q).accepted,
+          });
           s.run("UPDATE questions SET accepted=? WHERE id=?", a.answer, q);
+          break;
+        case "close":
+          s.run(
+            "UPDATE posts SET closed=?,closed_note=? WHERE id=?",
+            a.reason,
+            a.reason ? a.note : "",
+            a.answer,
+          );
+          s.log(q, a.reason ? "closeAnswer" : "reopenAnswer", {
+            post: a.answer,
+            detail: a.reason ?? "",
+          });
+          if (a.reason)
+            s.run(
+              "UPDATE questions SET accepted=NULL WHERE id=? AND accepted=?",
+              q,
+              a.answer,
+            );
+          break;
+        case "closeQuestion":
+          s.closeByAuthor(q, a.reason, a.note);
+          break;
+        case "duplicate":
+          // Voices may have closed it for this, so it opens too.
+          if (!a.target && s.get(q).closed === "duplicate")
+            s.closeByAuthor(q, null, "");
+          else s.repeat(q, a.target);
+          s.log(q, a.target ? "duplicate" : "unique", {
+            detail: s.thread(q).main?.title ?? "",
+          });
+          break;
+        case "award":
+          check(s.award(q, a.answer));
           break;
         case "link":
           check(q !== a.target);
@@ -554,9 +664,11 @@ export async function api(
             a.environment,
             a.note,
           );
+          // It worked, so a voice's answer wins the bounty by itself.
+          if (a.result === "worked") s.award(q, a.answer);
           s.index(q);
       }
-      if (a.action !== "bookmark" && a.action !== "vote")
+      if (!["bookmark", "vote", "read"].includes(a.action))
         s.run("UPDATE questions SET updated=CURRENT_TIMESTAMP WHERE id=?", q);
     });
     for (const [who, why] of call) {
@@ -575,8 +687,75 @@ export async function api(
   });
   app.post("/api/q/:id/turn", async (req) => {
     const q = z.object({ id }).parse(req.params).id;
-    const { who } = z.strictObject({ who: profileId }).parse(req.body);
-    voices.start(q, who, "asked");
+    const input = z
+      .strictObject({ who: profileId, again: id.optional() })
+      .parse(req.body);
+    // Trying again keeps what was special about the turn that failed.
+    const row = s.one(
+      "SELECT spec FROM runs WHERE key=? AND q=? AND state<>'running'",
+      ...[input.again ?? "", q],
+    );
+    check(row || !input.again);
+    const again: Record<Role, Reason> = {
+      ...{ member: "asked", moderator: "check", grader: "recall" },
+      ...{ reviewer: "peer", closer: "close" },
+    };
+    const old: Partial<RequestSpec> = row ? JSON.parse(row.spec) : {};
+    voices.start(
+      ...([q, input.who, again[old.role ?? "member"]] as const),
+      old.role,
+      { blind: old.blind, attempt: old.attempt, boost: old.boost },
+    );
+    return s.thread(q);
+  });
+  app.post("/api/q/:id/panel", async (req) => {
+    const q = z.object({ id }).parse(req.params).id;
+    const { who } = z
+      .strictObject({ who: z.array(profileId).min(2).max(5) })
+      .parse(req.body);
+    s.live(q);
+    voices.panel(q, [...new Set(who)]);
+    return s.thread(q);
+  });
+  app.post("/api/q/:id/bounty", async (req) => {
+    const q = z.object({ id }).parse(req.params).id;
+    const { who, amount, model, effort } = z
+      .strictObject({
+        who: profileId,
+        amount: z.int().refine((n) => bountySizes.includes(n)),
+        model: z.string().trim().min(1).max(160),
+        effort: z.enum(efforts),
+      })
+      .parse(req.body);
+    check(!s.live(q).verified);
+    check(myReputation(standings(s.facts()).stats) >= amount);
+    check(!s.one("SELECT id FROM bounties WHERE q=? AND answer IS NULL", q));
+    const key = randomUUID();
+    s.run("INSERT INTO bounties(id,q,amount) VALUES(?,?,?)", key, q, amount);
+    // Not in a transaction: the voice may post before this returns.
+    try {
+      voices.start(q, who, "asked", "member", { boost: { model, effort } });
+    } catch (e) {
+      s.run("DELETE FROM bounties WHERE id=?", key);
+      throw e;
+    }
+    return s.thread(q);
+  });
+  app.get("/api/review", async () => queues(s.facts()));
+  app.post("/api/q/:id/recall", async (req) => {
+    const q = z.object({ id }).parse(req.params).id;
+    const input = z
+      .union([
+        z.strictObject({ attempt: body, who: profileId }),
+        z.strictObject({ attempt: body, score: z.int().min(0).max(10) }),
+      ])
+      .parse(req.body);
+    check(s.live(q).verified);
+    if ("score" in input) s.recall(q, input.attempt, input.score);
+    else
+      voices.start(q, input.who, "recall", "grader", {
+        attempt: input.attempt,
+      });
     return s.thread(q);
   });
   app.post("/api/key", async (req) => {
@@ -610,7 +789,7 @@ export async function api(
       signal: AbortSignal.timeout(15000),
     });
     check(response.ok);
-    const data = (await response.json()) as any;
+    const data = await response.json();
     return provider === "ollama"
       ? data.models.map((m: any) => ({ id: m.name }))
       : data.data.map((m: any) => ({

@@ -7,8 +7,9 @@ import {
 
 export class LookupError extends Error {}
 const today = () => new Date().toISOString().slice(0, 10);
+/** Anything that is not text or a number is treated as missing. */
 const cut = (text: unknown, length: number) =>
-  String(text ?? "")
+  (typeof text === "string" || typeof text === "number" ? String(text) : "")
     .trim()
     .slice(0, length);
 
@@ -25,7 +26,7 @@ async function read(url: string) {
     throw new LookupError(
       "The site allows only so many lookups. Try again in an hour.",
     );
-  const data = (await response.json().catch(() => undefined)) as any;
+  const data = await response.json().catch(() => undefined);
   // Stack Exchange reports its limits with status 400.
   if (data?.error_name === "throttle_violation")
     throw new LookupError(

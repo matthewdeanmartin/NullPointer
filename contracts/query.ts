@@ -9,6 +9,8 @@ export const states = [
   "draft",
   "submitted",
   "waiting",
+  "duplicate",
+  "closed",
   "deleted",
 ] as const;
 export type State = (typeof states)[number];

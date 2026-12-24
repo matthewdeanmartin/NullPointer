@@ -95,7 +95,7 @@ describe("local API", () => {
     await post("run", preview);
     await post("run", preview);
     expect(count).toBe(1);
-    expect(s.one("SELECT rubric FROM evaluations").rubric).toBe("quality-3");
+    expect(s.one("SELECT rubric FROM evaluations")!.rubric).toBe("quality-3");
     await post("save", { version: 1, draft: { ...d, title: "Revised" } });
     await post("save", { version: 1, draft: d }, 409);
     await post(
@@ -123,7 +123,7 @@ describe("local API", () => {
   });
   it("cancels and recovers interrupted calls without replaying them", async () => {
     const { post, spec, s, q, host, session, app, dir } = await fixture(
-      async (_, r, signal) =>
+      async (_, __, signal) =>
         new Promise((_, reject) =>
           signal.addEventListener("abort", () => reject(Error())),
         ),
@@ -137,11 +137,11 @@ describe("local API", () => {
       headers: { host, "x-nullpointer": session },
       payload: { key: spec.key },
     });
-    expect(s.thread(q).runs[0].state).toBe("cancelled");
+    expect(s.thread(q).runs[0]!.state).toBe("cancelled");
     s.run("UPDATE runs SET state='running'");
     await app.close();
     const restored = store(dir);
-    expect(restored.thread(q).runs[0].state).toBe("interrupted");
+    expect(restored.thread(q).runs[0]!.state).toBe("interrupted");
     restored.db.close();
   });
   it("restores private outcomes and search from a consistent backup", async () => {

@@ -28,22 +28,47 @@ import {
   type Copy,
   type Suggestion,
   type Profile,
+  type CloseReason,
+  type Following,
+  closeReasons,
   simulator,
   defaultModel,
   hostFor,
   isCli,
 } from "../contracts/index.ts";
+import {
+  bountySizes,
+  myBadges,
+  myReputation,
+  voiceBadges,
+  type Standings,
+} from "../contracts/reputation.ts";
 import { wakes } from "../contracts/wake.ts";
 import { api, demo, desktop, outdated, reset, service } from "./api";
 import { Changes } from "./changes";
 import { About } from "./person";
 import { cache, Connection } from "./connection";
 import { Editor } from "./editor";
+import { Review } from "./review";
 import { SimilarQuestions } from "./similar";
 import { Help } from "./help";
 import { Prompts } from "./prompts";
 import { markdown } from "./markdown";
 import { Moderation, SuggestedEdit } from "./moderation";
+import { Peers } from "./peers";
+import { Snippets } from "./snippets";
+import {
+  detailKey,
+  happenings,
+  type Happening,
+} from "../contracts/timeline.ts";
+import {
+  criteria,
+  questionReasons,
+  type PeerSettings,
+  type QuestionReason,
+  type Scores,
+} from "../contracts/review.ts";
 import { translate } from "./translations";
 
 const prices = new Map<
@@ -60,6 +85,13 @@ const saved = {
   page: 0,
   scroll: 0,
 };
+const titles: Record<string, string> = {
+  profile: "Your profile",
+  inbox: "Inbox",
+  publish: "Publish your site",
+};
+/** The browser announces the first page itself, but not a move inside the app. */
+let arrived = false;
 const control = (s = "") => new FormControl(s, { nonNullable: true });
 type Preview = {
   spec: RequestSpec;
@@ -100,8 +132,11 @@ type Site = {
     Editor,
     Help,
     Moderation,
+    Peers,
+    Snippets,
     SuggestedEdit,
     SimilarQuestions,
+    Review,
     Prompts,
   ],
   templateUrl: "workspace.html",
@@ -151,6 +186,52 @@ export class Workspace {
   problems: string[] = [];
   synonyms: { alias: string; tag: string }[] = [];
   deletedCount = 0;
+  following: Following = { watched: [], ignored: [] };
+  showIgnored = false;
+  watches(q: Summary) {
+    return q.tags.some((t) => this.following.watched.includes(t));
+  }
+  /** Ignoring only tidies the plain list. A search or a tag still finds all. */
+  private skips(q: Summary) {
+    const { term, tag } = this.search;
+    return (
+      this.page === "" &&
+      !term.trim() &&
+      !tag &&
+      !this.watches(q) &&
+      q.tags.some((t) => this.following.ignored.includes(t))
+    );
+  }
+  get ignoredCount() {
+    return this.items.filter((q) => this.skips(q)).length;
+  }
+  followTag(tag: string, how: keyof Following) {
+    void this.work(async () => {
+      const on = this.following[how].includes(tag);
+      const without = (list: string[]) => list.filter((t) => t !== tag);
+      const following = {
+        watched: without(this.following.watched),
+        ignored: without(this.following.ignored),
+      };
+      if (!on) following[how].push(tag);
+      this.following = (await api("settings", { following })).following;
+    });
+  }
+  timeline: Happening[] = [];
+  happenings = happenings;
+  showTimeline() {
+    void this.work(async () => {
+      this.timeline = await api(this.path("timeline"));
+      this.modal("Timeline");
+    });
+  }
+  explain(h: Happening) {
+    const key = detailKey(h);
+    return key ? this.t(key) : this.excerpt(h.detail);
+  }
+  shown(post: string) {
+    return this.current()?.posts.some((p) => p.id === post && !p.deleted);
+  }
   mergeInto = "";
   /** The current name for a tag, following a merge. */
   tagName(tag: string) {
@@ -227,10 +308,11 @@ export class Workspace {
   note = "";
   outcomeFor = "";
   page = this.route.snapshot.routeConfig?.path || "";
-  nav = [
+  nav: [string, string][] = [
     ["", "Questions"],
     ["tags", "Tags"],
     ["saved", "Saved"],
+    ["review", "Review"],
     ["users", "Voices"],
     ["help", "Help"],
   ];
@@ -244,7 +326,14 @@ export class Workspace {
   config: Profile = { ...simulator };
   custom = false;
   hasKey?: boolean;
-  stats = { questions: 0, verified: 0, accepted: 0, own: 0 };
+  stats: Standings["stats"] = {
+    ...{ questions: 0, verified: 0, accepted: 0, own: 0 },
+    ...{ upvotes: 0, spent: 0 },
+  };
+  reputation: Standings["reputation"] = {};
+  tagged: Standings["tagged"] = {};
+  voiceEarned: Standings["badges"]["voices"] = {};
+  mine: Standings["badges"]["mine"] = {};
   inbox: {
     seq: number;
     q: string;
@@ -258,21 +347,47 @@ export class Workspace {
   get unread() {
     return this.inbox.filter((i) => i.seq > this.read).length;
   }
-  get points() {
-    return (
-      this.stats.questions * 5 + this.stats.own * 10 + this.stats.verified * 15
-    );
+  /** Without a voice, this is the author's own. */
+  reputationOf(bot: string | null) {
+    return bot ? (this.reputation[bot] ?? 0) : myReputation(this.stats);
   }
   get badges() {
-    return [
-      ["Curious", this.stats.questions],
-      ["Contributor", this.stats.own],
-      ["Decisive", this.stats.accepted],
-      ["Verified solution", this.stats.verified],
-    ] as const;
+    return myBadges.map(
+      ([name, how]) => [name, this.mine[name] ?? 0, how] as const,
+    );
   }
   get earned() {
     return this.badges.filter((b) => b[1]).length;
+  }
+  badgesOf(bot: string) {
+    const own = this.voiceEarned[bot] ?? {};
+    return voiceBadges
+      .filter(([name]) => own[name])
+      .map(([name, how]) => ({ name, how, count: own[name] ?? 0 }));
+  }
+  /** A voice's best tags. */
+  strengths(bot: string) {
+    return Object.entries(this.tagged[bot] ?? {})
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 3);
+  }
+  /** What a voice earned under this question's tags, best tag first. */
+  fit(bot: string) {
+    const own = this.tagged[bot] ?? {};
+    return this.current()!
+      .tags.map((tag) => ({ tag, n: own[tag] ?? 0 }))
+      .filter((f) => f.n)
+      .sort((a, b) => b.n - a.n);
+  }
+  private fitness(bot: string) {
+    return this.fit(bot).reduce((n, f) => n + f.n, 0);
+  }
+  /** The voice with the best record here, if any has one. */
+  get suggested() {
+    const best = this.helpers
+      .filter((p) => p.model)
+      .sort((a, b) => this.fitness(b.id) - this.fitness(a.id))[0];
+    return best && this.fitness(best.id) ? best.id : "";
   }
   get provider() {
     return this.active.provider;
@@ -337,6 +452,10 @@ export class Workspace {
       this.preview = undefined;
     this.active = next;
     this.stats = data.stats;
+    this.reputation = data.reputation;
+    this.tagged = data.tagged;
+    this.voiceEarned = data.badges.voices;
+    this.mine = data.badges.mine;
     this.inbox = data.inbox;
     this.read = data.read;
   }
@@ -347,7 +466,7 @@ export class Workspace {
     this.select(id);
   }
   select(id: string) {
-    const profile = this.profiles.find((p) => p.id === id)!;
+    const profile = this.profiles.find((p) => p.id === id);
     if (!profile?.model) {
       if (profile) this.configure(profile);
       return;
@@ -526,6 +645,7 @@ export class Workspace {
 
         if (id) {
           if (!(await this.flush())) return;
+          this.peer = (await api("settings")).peer;
           const q = await api<Thread>("q/" + id);
           this.setThread(q);
           this.form.reset(
@@ -563,10 +683,14 @@ export class Workspace {
         } else
           document.title =
             this.t(
-              this.nav.find((n) => n[0] === this.page)?.[1] || "Settings",
+              this.nav.find((n) => n[0] === this.page)?.[1] ||
+                titles[this.page] ||
+                "Settings",
             ) + " · NullPointer";
         await this.load(false);
         const anchor = this.route.snapshot.fragment;
+        if (arrived && !anchor && !this.edit) this.announce();
+        arrived = true;
         if (!id)
           setTimeout(() => {
             if (anchor) document.getElementById(anchor)?.scrollIntoView();
@@ -588,6 +712,15 @@ export class Workspace {
     event.preventDefault();
     document.getElementById("main")?.focus();
   }
+  /** Moves a screen reader to the new page's heading. */
+  private announce() {
+    setTimeout(() => {
+      const heading = document.querySelector<HTMLElement>("#main h1");
+      if (!heading) return;
+      heading.tabIndex = -1;
+      heading.focus({ preventScroll: true });
+    });
+  }
   focus(id: string) {
     setTimeout(() => document.getElementById(id)?.focus());
   }
@@ -601,7 +734,9 @@ export class Workspace {
           ? "The demo cannot do this. It works in the installed app."
           : e instanceof Error && e.message === "409"
             ? "This revision or action is no longer valid. Check your changes before reloading."
-            : "Could not complete the request. Check the fields, server and provider settings.",
+            : e instanceof Error && e.message === "429"
+              ? "Too many turns are running, or a limit in Settings was reached."
+              : "Could not complete the request. Check the fields, server and provider settings.",
       ),
     );
     if (!this.panel) this.focus("error");
@@ -633,6 +768,7 @@ export class Workspace {
     this.problems = data.problems ?? [];
     this.synonyms = data.synonyms ?? [];
     this.deletedCount = data.deleted ?? 0;
+    this.following = data.following;
     this.pointers = [
       ...new Set([
         "Programming",
@@ -659,11 +795,13 @@ export class Workspace {
       (q) =>
         (!pointer || pointer === q.pointer) &&
         (!tag || q.tags.includes(tag)) &&
+        (this.showIgnored || !this.skips(q)) &&
         (filter === "all" ||
           filter === q.status ||
           (filter === "unanswered" && !q.count) ||
           (filter === "bookmarked" && q.bookmark) ||
           (filter === "verified" && q.verified) ||
+          (filter === "watched" && this.watches(q)) ||
           (filter === "published" && q.published)),
     );
     const by: Record<string, (q: Summary) => string | number> = {
@@ -671,6 +809,7 @@ export class Workspace {
       newest: (q) => q.created,
       viewed: (q) => q.viewed ?? "",
       answers: (q) => q.count,
+      votes: (q) => q.score,
     };
     const key = by[sort];
     // Without a choice, keep the server's order: best match, or latest change.
@@ -702,6 +841,7 @@ export class Workspace {
   same(id: string) {
     void this.work(async () => {
       if (!(await this.flush())) return;
+      await api(this.path("action"), { action: "duplicate", target: id });
       await api(this.path("delete"), {});
       await this.router.navigate(["/q", id]);
     });
@@ -741,15 +881,18 @@ export class Workspace {
   get answers() {
     const q = this.current()!;
     const list = this.posts("answer");
-    if (this.answerSort === "newest") return list.reverse();
-    if (this.answerSort === "oldest") return list;
+    // Closed answers stay at the end however the rest are sorted.
+    const last = (a: Post, b: Post) => Number(!!a.closed) - Number(!!b.closed);
+    if (this.answerSort === "newest") return list.reverse().sort(last);
+    if (this.answerSort === "oldest") return list.sort(last);
     // Evidence first: what worked, then what was accepted, then what helped.
     const rank = (p: Post) =>
       (({ worked: 8, partial: 1, failed: -8 })[
         q.outcomes.find((o) => o.answer === p.id)?.result ?? ""
       ] ?? 0) +
       (q.accepted === p.id ? 4 : 0) +
-      p.vote * 2;
+      p.vote * 2 -
+      (p.closed ? 100 : 0);
     return list.sort((a, b) => rank(b) - rank(a));
   }
   get deletedPosts() {
@@ -761,7 +904,7 @@ export class Workspace {
   revisionChanges(index: number) {
     const all = this.current()!.revisions;
     const [now, old] = [all[index], all[index + 1]];
-    if (!old) return [];
+    if (!now || !old) return [];
     return this.fields
       .map((field) => ({
         field,
@@ -861,10 +1004,139 @@ export class Workspace {
     }
     if (this.edit) await this.done(true);
     if (this.edit) return;
+    if (this.current()!.closed) {
+      this.notice.set(
+        this.t("This question is closed, so nobody was asked to answer."),
+      );
+      this.focus("notice");
+      return;
+    }
     void this.work(async () => {
       if (!(await this.flush())) return;
       this.setThread(await api(this.path("turn"), { who: who.id }));
     });
+  }
+  /** The same turn again, with whatever was special about it. */
+  retry(run: Run) {
+    if (run.role === "moderator") return this.moderate();
+    void this.work(async () => {
+      if (!(await this.flush())) return;
+      this.setThread(
+        await api(this.path("turn"), { who: run.persona!.id, again: run.key }),
+      );
+    });
+  }
+  panelVoices: string[] = [];
+  get ready() {
+    return this.helpers.filter((p) => p.model);
+  }
+  chooseSeveral() {
+    // The rest are the author's choice, since some of them cost money.
+    this.panelVoices = this.active.model ? [this.active.id] : [];
+    this.modal("Ask several");
+  }
+  askSeveral() {
+    void this.work(async () => {
+      if (!(await this.flush())) return;
+      this.setThread(await api(this.path("panel"), { who: this.panelVoices }));
+      this.close();
+    });
+  }
+  bounty = { who: "", amount: 0, model: "", effort: "high" };
+  get affordable() {
+    return bountySizes.filter((n) => n <= this.reputationOf(null));
+  }
+  get openBounty() {
+    return this.current()!.bounties.find((b) => !b.answer);
+  }
+  prizeFor(answer: string) {
+    return this.current()!
+      .bounties.filter((b) => b.answer === answer)
+      .reduce((n, b) => n + b.amount, 0);
+  }
+  backer(who: string) {
+    const model = this.ready.find((p) => p.id === who)?.model ?? "";
+    Object.assign(this.bounty, { who, model });
+  }
+  startBounty() {
+    const [amount] = this.affordable;
+    const voice =
+      this.ready.find((p) => p.id === this.active.id) ?? this.ready[0];
+    if (!amount || !voice) return;
+    this.bounty.amount = amount;
+    this.backer(voice.id);
+    this.modal("Offer a bounty");
+  }
+  offer() {
+    void this.work(async () => {
+      if (!(await this.flush())) return;
+      this.setThread(await api(this.path("bounty"), this.bounty));
+      this.close();
+    });
+  }
+  closeReasons = closeReasons;
+  closing = { answer: "", reason: "wrong" as CloseReason, note: "" };
+  /** Closed answers are out of the running. */
+  get judgeable() {
+    return this.posts("answer").filter((p) => !p.closed);
+  }
+  startClosing(answer: string) {
+    this.closing = { answer, reason: "wrong", note: "" };
+    this.modal("Close answer");
+  }
+  rubric(scores: Scores) {
+    return criteria
+      .map((c) => `${this.t("rubric-" + c)} ${scores[c]}/3`)
+      .join(" · ");
+  }
+  questionReasons = questionReasons.filter((r) => r !== "duplicate");
+  closingQuestion = { reason: "details" as QuestionReason, note: "" };
+  startClosingQuestion() {
+    this.closingQuestion = { reason: "details", note: "" };
+    this.modal("Close question");
+  }
+  /** Peer votes on an answer as it is now. */
+  peersOf(answer: string) {
+    return this.current()!.peers.filter((r) => r.answer === answer);
+  }
+  peerCount(answer: string, vote: number) {
+    return this.peersOf(answer).filter((r) => r.vote === vote).length;
+  }
+  peer?: PeerSettings;
+  /** Someone chosen as a reviewer has another voice's answer left to grade. */
+  get reviewable() {
+    const { peer } = this;
+    return (
+      !!peer &&
+      peer.mode !== "off" &&
+      this.judgeable.some(
+        (p) =>
+          p.bot &&
+          peer.voices.some(
+            (v) =>
+              v !== p.bot &&
+              !this.peersOf(p.id).some(
+                (r) => r.author === this.profiles.find((x) => x.id === v)?.name,
+              ),
+          ),
+      )
+    );
+  }
+  get reviewing() {
+    return this.current()!.runs.some(
+      (r) => r.state === "running" && r.role === "reviewer",
+    );
+  }
+  askPeers() {
+    void this.work(async () => {
+      if (!(await this.flush())) return;
+      this.setThread(await api(this.path("peer"), {}));
+    });
+  }
+  repeatTerm = "";
+  findRepeat() {
+    this.repeatTerm = this.current()!.title;
+    this.modal("Mark as duplicate");
   }
   /** Asks the moderator to look. It can only suggest and ask. */
   moderate() {
@@ -919,11 +1191,13 @@ export class Workspace {
   get helpers() {
     if (demo) return [this.active];
     const real = this.profiles.filter((p) => p.provider !== "practice");
-    const ready = real.filter((p) => p.model);
+    const ready = this.profiles.filter(
+      (p) => p.model && (p.provider !== "practice" || p.id === this.active.id),
+    );
     return [
-      ...(this.provider === "practice" ? [this.active] : []),
       ...ready.sort(
         (a, b) =>
+          this.fitness(b.id) - this.fitness(a.id) ||
           Number(b.id === this.active.id) - Number(a.id === this.active.id),
       ),
       ...real.filter((p) => !p.model && isCli(p.provider)),
@@ -1005,7 +1279,13 @@ export class Workspace {
       );
       if (clear) this.text[clear] = "";
       this.editing = "";
-      if (this.panel === "Record outcome") this.close();
+      if (
+        [
+          ...["Record outcome", "Close answer"],
+          ...["Mark as duplicate", "Close question"],
+        ].includes(this.panel)
+      )
+        this.close();
       this.outcomeFor = "";
       this.note = "";
       this.preview = undefined;
@@ -1068,6 +1348,8 @@ export class Workspace {
     void this.work(() => this.saveKey(remove));
   }
   judge() {
+    const open = this.judgeable.map((p) => p.id);
+    this.candidates = this.candidates.filter((c) => open.includes(c));
     void this.work(async () => {
       this.preview = undefined;
       const spec: RequestSpec = {

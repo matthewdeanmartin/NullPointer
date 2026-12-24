@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Colophon · NullPointer</title>
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      name="description"
+      content="How NullPointer is designed, built, tested and published."
+    />
+    <link rel="canonical" href="{{BASE}}colophon/" />
+    <link rel="author" href="../humans.txt" type="text/plain" />
+    <link rel="icon" href="../demo/icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="../product.css" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header>
+      <nav aria-label="Main">
+        <a class="brand" href="../">NullPointer</a>
+        <a href="../ai/">AI credits</a>
+        <a href="../colophon/">Colophon</a>
+        <a href="https://github.com/matthewdeanmartin/NullPointer">GitHub</a>
+      </nav>
+    </header>
+    <main id="main">
+      <section>
+        <h1>Colophon</h1>
+        <p class="lead">
+          How NullPointer is made. The <a href="../ai/">AI credits</a> say by
+          whom.
+        </p>
+        <h2>The app</h2>
+        <p>
+          The pages are Angular. The server is Fastify on Node.js, with one
+          SQLite file for everything, including search. The desktop app wraps
+          the same code with Tauri and opens no web server.
+        </p>
+        <h2>The look</h2>
+        <p>
+          Colors and spacing start from the U.S. Web Design System: paper, navy
+          and a teal for actions. Headings use Merriweather and text uses Public
+          Sans if your computer has them, and similar fonts if not. No fonts,
+          scripts or trackers come from anywhere else. Pages follow your light,
+          dark or high contrast setting.
+        </p>
+        <h2>This site</h2>
+        <p>
+          The product pages are plain HTML without scripts. The
+          <a href="../demo/">demo</a> is the real app with a small stand-in for
+          the server, and its voice, Socrates, is a script. Hugo builds the
+          <a href="../archive/">sample archive</a>. GitHub Actions builds it
+          all, and GitHub Pages serves it.
+        </p>
+        <h2>Checks</h2>
+        <p>
+          Every change is type-checked, linted and tested on Windows and Linux,
+          including accessibility checks in a real browser. Some tests make up
+          random input, and some break the protections on purpose to see that
+          the next one holds.
+        </p>
+        <h2>Source</h2>
+        <p>
+          The
+          <a href="https://github.com/matthewdeanmartin/NullPointer">code</a> is
+          open source under the MIT license.
+        </p>
+      </section>
+    </main>
+  </body>
+</html>

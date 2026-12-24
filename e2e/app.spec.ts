@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import { accessible } from "./accessible.ts";
 test("offline archive, moderation and recovery", async ({ page }) => {
   const bugs: string[] = [];
   page.on("pageerror", (e) => {
@@ -50,12 +50,7 @@ test("offline archive, moderation and recovery", async ({ page }) => {
   await page.getByLabel("What happened").fill("PRIVATE_SENTINEL");
   await button("Save").click();
   await expect(page.getByText(/PRIVATE_SENTINEL/).first()).toBeVisible();
-  const axe = await new AxeBuilder({ page }).analyze();
-  expect(
-    axe.violations
-      .filter((v) => ["serious", "critical"].includes(v.impact || ""))
-      .map((v) => [v.id, v.nodes.map((n) => n.target)]),
-  ).toEqual([]);
+  await accessible(page);
   await page.locator("nav a").first().click();
   await page.getByRole("searchbox").fill("E.TEST+42");
   await page.getByLabel("Literal search").check();
@@ -96,16 +91,17 @@ test("Spanish language and local export of edited public text only", async ({
     .fill("https://example.github.io/food/");
   const pages = page.getByLabel("Review public text");
   const option = pages.locator("option").filter({ hasText: "PRIVATE_TITLE" });
-  await pages.selectOption((await option.getAttribute("value")) as string);
+  await pages.selectOption(await option.getAttribute("value"));
   await page.getByLabel("Title", { exact: true }).fill("Crispy tofu");
   await page.getByRole("button", { name: "Build Hugo preview" }).click();
   await expect(
     page.locator("article").getByText("Crispy tofu", { exact: true }),
-  ).toBeVisible();
+    // Hugo builds the site twice here, which takes longer on a busy computer.
+  ).toBeVisible({ timeout: 15_000 });
   await page
     .getByRole("button", { name: "Approve and export locally" })
     .click();
-  await expect(page.getByText(/Exported to/)).toBeVisible();
+  await expect(page.getByText(/Exported to/)).toBeVisible({ timeout: 15_000 });
 });
 
 test("find a rare tag, edit its description and open filtered Home", async ({

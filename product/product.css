@@ -152,7 +152,7 @@ small {
 }
 .steps {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
   gap: 26px 34px;
   margin: 26px 0 0;
   padding: 0;
@@ -172,7 +172,7 @@ small {
 }
 .features {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
   gap: 26px 48px;
   margin: 0;
 }

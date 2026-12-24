@@ -62,6 +62,16 @@ describe("Socrates", () => {
     expect(edited.history).toHaveLength(1);
     // It pauses before each reply, as if reading.
   }, 30_000);
+  it("votes for a question with enough detail when asked to check it", async () => {
+    await api("q/sqlite-locked/action", {
+      ...{ action: "vote", answer: null, value: 1 },
+    });
+    const q = await settled(await api("q/sqlite-locked/moderate", {}));
+    expect(q.voters).toEqual(["Socrates"]);
+    expect(q.score).toBe(2);
+    const again = await settled(await api("q/sqlite-locked/moderate", {}));
+    expect(again.score).toBe(2);
+  }, 10_000);
   it("chooses an opening that fits and quotes fairly", () => {
     const open = (title: string, body = "") => {
       const q = { title, body, posts: [], outcomes: [] } as unknown as Thread;
@@ -105,6 +115,25 @@ describe("demo archive", () => {
     await api("q/tofu-crisp/purge", {});
     await expect(api("q/tofu-crisp")).rejects.toThrow("404");
   });
+  it("closes answers, marks duplicates and pays bounties by the same rules", async () => {
+    const act = (q: string, a: object) => api("q/" + q + "/action", a);
+    const { id } = (await api("q/tofu-crisp")).posts[0];
+    const before = (await api("account")).reputation.ines;
+    const close = { action: "close", answer: id, reason: "wrong", note: "" };
+    expect((await act("tofu-crisp", close)).count).toBe(1);
+    // It loses the upvote and the 5 for having partly worked.
+    expect((await api("account")).reputation.ines).toBe(before - 15);
+    await expect(
+      act("tofu-crisp", { action: "accept", answer: id }),
+    ).rejects.toThrow("409");
+    await act("tofu-crisp", { action: "duplicate", target: "slow-dedupe" });
+    expect((await api("q/slow-dedupe")).repeats).toBe(1);
+    const offer = { who: "socrates", amount: 50, model: "x", effort: "" };
+    const q = await settled(await api("q/undo-pushed-commit/bounty", offer));
+    expect((await api("account")).stats.spent).toBe(50);
+    await act(q.id, { action: "award", answer: q.posts[0]!.id });
+    expect((await api("account")).badges.voices.tomas["Bounty Hunter"]).toBe(1);
+  }, 10_000);
   it("says so when something needs the installed app", async () => {
     for (const path of ["publish", "backup", "profile", "site", "cli"])
       await expect(api(path, {})).rejects.toThrow("demo");

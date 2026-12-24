@@ -25,14 +25,60 @@ const base = (
 
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
+const credits = JSON.parse(
+  readFileSync(join(root, "product/credits.json"), "utf8"),
+) as {
+  humans: { name: string; url: string; role: string }[];
+  sessions: { date: string; model: string; tool: string; line: string }[];
+};
+const safe = (text: string) =>
+  text.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+const day = (date: string) =>
+  new Date(date + "T00:00:00Z").toLocaleDateString("en-US", {
+    ...({ dateStyle: "long", timeZone: "UTC" } as const),
+  });
+const blanks: Record<string, string> = {
+  BASE: base,
+  HUMANS: credits.humans
+    .map(
+      (h) =>
+        `<p><a href="${safe(h.url)}">${safe(h.name)}</a><br>${safe(h.role)}</p>`,
+    )
+    .join("\n"),
+  SESSIONS: credits.sessions
+    .map(
+      (s) =>
+        `<li><h3>${safe(s.model)}</h3><p><small>${safe(s.tool)} · <time datetime="${safe(s.date)}">${day(s.date)}</time></small></p><p>${safe(s.line)}</p></li>`,
+    )
+    .join("\n"),
+};
+writeFileSync(
+  join(out, "humans.txt"),
+  [
+    "/* TEAM */",
+    ...credits.humans.map((h) => `${h.name}: ${h.role}\n${h.url}`),
+    "\n/* MODELS */",
+    ...credits.sessions.map((s) => `${s.model} (${s.tool}, ${s.date})`),
+    "\n/* SITE */",
+    `Credits: ${base}ai/\nColophon: ${base}colophon/\n`,
+  ].join("\n"),
+);
 for (const name of readdirSync(join(root, "product"))) {
   const from = join(root, "product", name);
-  if (name.endsWith(".html"))
+  if (name.endsWith(".html")) {
+    // ai.html is served as /ai/, so its address outlives the way it is made.
+    const page = ["index.html", "404.html"].includes(name)
+      ? name
+      : name.replace(".html", "/index.html");
+    mkdirSync(join(out, page, ".."), { recursive: true });
     writeFileSync(
-      join(out, name),
-      readFileSync(from, "utf8").replaceAll("{{BASE}}", base),
+      join(out, page),
+      readFileSync(from, "utf8").replace(
+        /\{\{(\w+)\}\}/g,
+        (all, key: string) => blanks[key] ?? all,
+      ),
     );
-  else if (/\.(css|png)$/.test(name)) cpSync(from, join(out, name));
+  } else if (/\.(css|png)$/.test(name)) cpSync(from, join(out, name));
 }
 const fixtures = JSON.parse(
   readFileSync(join(root, "fixtures/demo.json"), "utf8"),

@@ -26,6 +26,8 @@ export function mismatches(tag: string, changelog: string, names: string[]) {
 }
 if (import.meta.main) {
   const [tag, changelog, ...names] = process.argv.slice(2);
+  if (!tag || !changelog)
+    throw Error("Usage: version.ts TAG CHANGELOG [INSTALLER...]");
   const problems = mismatches(tag, readFileSync(changelog, "utf8"), names);
   if (problems.length) throw Error(problems.join("\n"));
   console.log("Tag, changelog and installers agree on", tag);

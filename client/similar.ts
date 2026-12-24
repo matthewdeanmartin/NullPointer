@@ -29,16 +29,22 @@ import { translate } from "./translations";
               {{ s.pointer }}</small
             >
             <div class="grow"></div>
-            @if (linked().includes(s.id)) {
+            @if (picking()) {
+              <button type="button" (click)="same.emit(s.id)">
+                {{ t("This is the same question") }}
+              </button>
+            } @else if (linked().includes(s.id)) {
               <small>{{ t("Linked") }}</small>
             } @else {
               <button type="button" class="link" (click)="link.emit(s.id)">
                 {{ t("Link as related") }}
               </button>
             }
-            <button type="button" class="link" (click)="same.emit(s.id)">
-              {{ t("Same question, discard this draft") }}
-            </button>
+            @if (!picking()) {
+              <button type="button" class="link" (click)="same.emit(s.id)">
+                {{ t("Same question, discard this draft") }}
+              </button>
+            }
           </div>
         </div>
       }
@@ -50,6 +56,8 @@ export class SimilarQuestions {
   except = input("");
   lang = input("en");
   linked = input<string[]>([]);
+  /** Only choose the question that a posted one repeats. */
+  picking = input(false);
   link = output<string>();
   same = output<string>();
   found = signal<Similar[]>([]);

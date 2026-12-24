@@ -46,7 +46,7 @@ async function until<T>(what: string, fn: () => Promise<T>, seconds = 40) {
     }
     await wait(200);
   }
-  throw Error(`Timed out: ${what}. ${last ?? ""}`);
+  throw Error(`Timed out: ${what}.`, { cause: last });
 }
 async function freePort() {
   const s = createServer().listen(0, "127.0.0.1");
@@ -75,12 +75,14 @@ async function webview2(): Promise<View> {
   );
   const page = await until(
     "a page",
-    async () => browser.contexts()[0].pages()[0],
+    async () => browser.contexts()[0]?.pages()[0],
   );
   return {
     run: (body, ...args) =>
       page.evaluate(
         ([body, args]) =>
+          // Runs in the app's page, where this file's functions do not exist.
+          // eslint-disable-next-line @typescript-eslint/no-implied-eval
           new Function("args", `return (async () => {${body}})()`)(args),
         [body, args] as const,
       ) as Promise<never>,

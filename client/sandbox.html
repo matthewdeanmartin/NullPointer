@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Snippet</title>
+    <!-- The frame around this page has no origin of its own, so nothing here can
+         read the notebook. This policy also keeps a snippet off the network. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob:; worker-src blob:"
+    />
+  </head>
+  <body>
+    <script>
+      // Runs in a worker, so a snippet that never ends cannot freeze the page.
+      function runner() {
+        const send = self.postMessage.bind(self);
+        const show = (value, depth, seen) => {
+          if (typeof value === "string")
+            return depth ? JSON.stringify(value) : value;
+          if (typeof value === "bigint") return value + "n";
+          if (typeof value === "function")
+            return "[Function " + (value.name || "anonymous") + "]";
+          if (Object.is(value, -0)) return "-0";
+          if (typeof value !== "object" || value === null) return String(value);
+          if (value instanceof Error)
+            // The stack only names this page, so the message is enough.
+            return depth ? "[" + value + "]" : String(value);
+          if (value instanceof Date)
+            return isNaN(value) ? "Invalid Date" : value.toISOString();
+          if (value instanceof RegExp) return String(value);
+          if (value instanceof Promise) return "Promise";
+          if (seen.includes(value)) return "[Circular]";
+          if (depth > 4) return Array.isArray(value) ? "[…]" : "{…}";
+          const inner = [...seen, value];
+          const item = (v) => show(v, depth + 1, inner);
+          const list = (parts, open, close) => {
+            const more = parts.length > 100 ? ["… " + parts.length] : [];
+            const text = [...parts.slice(0, 100), ...more];
+            const line = text.join(", ");
+            if (!text.length) return open + close;
+            if (line.length < 72 && !line.includes("\n"))
+              return open + " " + line + " " + close;
+            const pad = "  ".repeat(depth + 1);
+            const end = "\n" + "  ".repeat(depth) + close;
+            return open + "\n" + pad + text.join(",\n" + pad) + end;
+          };
+          if (Array.isArray(value) || ArrayBuffer.isView(value))
+            return list(Array.from(value.length ? value : [], item), "[", "]");
+          if (value instanceof Map)
+            return list(
+              [...value].map(([k, v]) => item(k) + " => " + item(v)),
+              "Map {",
+              "}",
+            );
+          if (value instanceof Set)
+            return list([...value].map(item), "Set {", "}");
+          const name = value.constructor?.name;
+          return list(
+            Object.keys(value).map((k) => k + ": " + item(value[k])),
+            (name && name !== "Object" ? name + " " : "") + "{",
+            "}",
+          );
+        };
+        const print = (kind, values) =>
+          send({ kind, text: values.map((v) => show(v, 0, [])).join(" ") });
+        for (const kind of ["log", "info", "debug", "table", "dir", "trace"])
+          console[kind] = (...values) => print("log", values);
+        console.warn = (...values) => print("warn", values);
+        console.error = (...values) => print("error", values);
+        console.assert = (ok, ...values) =>
+          ok || print("error", ["Assertion failed", ...values]);
+
+        // It is over when the code has returned and no timer is left.
+        const waiting = new Set();
+        let returned = false;
+        const real = { setTimeout, clearTimeout, setInterval, clearInterval };
+        const settle = () =>
+          real.setTimeout.call(
+            self,
+            () => {
+              if (returned && !waiting.size) send({ kind: "end" });
+            },
+            0,
+          );
+        self.setTimeout = (fn, ms, ...args) => {
+          const id = real.setTimeout.call(
+            self,
+            () => {
+              waiting.delete(id);
+              settle();
+              fn(...args);
+            },
+            ms,
+          );
+          waiting.add(id);
+          return id;
+        };
+        self.setInterval = (fn, ms, ...args) => {
+          const id = real.setInterval.call(self, fn, ms, ...args);
+          waiting.add(id);
+          return id;
+        };
+        self.clearTimeout = self.clearInterval = (id) => {
+          real.clearTimeout.call(self, id);
+          waiting.delete(id);
+          settle();
+        };
+        const fail = (error) => {
+          print("error", [error]);
+          if (
+            /^(document|window|require|process|module) is not/.test(
+              error?.message,
+            )
+          )
+            send({ kind: "hint" });
+        };
+        self.onerror = (message, _, __, ___, error) => {
+          fail(error ?? message);
+          return true;
+        };
+        self.onunhandledrejection = (event) => {
+          event.preventDefault();
+          fail(event.reason);
+        };
+        self.onmessage = async ({ data }) => {
+          self.onmessage = null;
+          const Code = (async () => {}).constructor;
+          try {
+            await new Code(data)();
+          } catch (error) {
+            fail(error);
+          }
+          returned = true;
+          settle();
+        };
+      }
+      addEventListener(
+        "message",
+        ({ data, ports: [port], source }) => {
+          if (source !== parent || !port) return;
+          const code = new Blob(["(" + runner + ")()"]);
+          const worker = new Worker(URL.createObjectURL(code));
+          worker.onmessage = (event) => port.postMessage(event.data);
+          worker.postMessage(String(data));
+        },
+        { once: true },
+      );
+    </script>
+  </body>
+</html>

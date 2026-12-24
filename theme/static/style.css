@@ -16,7 +16,7 @@ main {
 header {
   background: #162e51;
   color: white;
-  }
+}
 nav {
   display: flex;
   flex-wrap: wrap;

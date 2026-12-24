@@ -7,7 +7,8 @@ import type { Thread } from "../../contracts/index.ts";
 export type Move =
   | { tool: "post_comment"; text: string; answer?: string }
   | { tool: "post_answer"; text: string }
-  | { tool: "edit_post"; id: string; text: string };
+  | { tool: "edit_post"; id: string; text: string }
+  | { tool: "vote_up" };
 
 /** The last value says to look only at the title. */
 const openings: [RegExp, string, boolean?][] = [
@@ -50,7 +51,7 @@ export function quote(text: string) {
     .replace(/[*_`#>"“”]+/g, "")
     .replace(/\s+/g, " ")
     .trim();
-  const sentence = plain.split(/(?<=[.!?])\s/)[0].replace(/[.!?]+$/, "");
+  const sentence = plain.replace(/(?<=[.!?])\s.*$/, "").replace(/[.!?]+$/, "");
   return sentence.length > 90
     ? sentence.slice(0, 90).replace(/\s+\S*$/, "") + "…"
     : sentence;
@@ -91,6 +92,9 @@ export function consider(
     return comment(
       "Would a direct answer have told you whether your own idea was right?",
     );
+  // A script cannot judge a question, so details of some length pass.
+  if (reason === "check" && q.body.trim().length >= 80)
+    return { tool: "vote_up" };
   if (reason === "check")
     return comment(
       "If a stranger read only this, would they know what you tried, what happened and what you expected instead?",
@@ -103,7 +107,7 @@ export function consider(
       )?.[1] ?? "What would a good answer let you do that you cannot do now?",
     );
   }
-  if (parent || !words) return comment(further[mine.length % further.length]);
+  if (parent || !words) return comment(further[mine.length % further.length]!);
   if (!mine.some((p) => p.body.startsWith("You wrote")))
     return comment(
       `You wrote "${words}". How could you check that on its own, changing nothing else?`,
@@ -113,5 +117,5 @@ export function consider(
       tool: "post_answer",
       text: `What if you already have most of it?\n\n- You asked: *${quote(q.title)}*\n- You have since found: *${words}*\n\nIf a colleague asked you this tomorrow, what would you tell them to try first, and would you post that here as your own answer?`,
     };
-  return comment(further[mine.length % further.length]);
+  return comment(further[mine.length % further.length]!);
 }

@@ -3,10 +3,25 @@
     "target": "ES2024",
     "module": "NodeNext",
     "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noImplicitReturns": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "verbatimModuleSyntax": true,
     "allowImportingTsExtensions": true,
     "erasableSyntaxOnly": true,
     "skipLibCheck": true,
+    "noEmit": true,
     "types": ["node"]
   },
-  "include": ["server/**/*.ts", "contracts/**/*.ts", "desktop/**/*.ts"]
+  "include": [
+    "server/**/*.ts",
+    "contracts/**/*.ts",
+    "desktop/**/*.ts",
+    "e2e/**/*.ts",
+    "product/**/*.ts",
+    "*.config.ts"
+  ]
 }

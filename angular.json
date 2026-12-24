@@ -30,7 +30,7 @@
             },
             "assets": [
               {
-                "glob": "icon.svg",
+                "glob": "{icon.svg,sandbox.html}",
                 "input": "client",
                 "output": "/"
               }

@@ -2,7 +2,7 @@ import { signal } from "@angular/core";
 import { apiVersion } from "../contracts/index.ts";
 
 /** The public demo swaps this file for client/demo/api.ts. */
-export const demo = false;
+export const demo: boolean = false;
 export const reset = () => {};
 export const imageSource = (url: string) => url;
 export const pageAddress = (url: string) => url;

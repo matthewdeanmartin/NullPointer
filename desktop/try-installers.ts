@@ -19,8 +19,10 @@ const only = (folder: string, end: string) => {
   const found = readdirSync(join(bundle, folder)).filter((f) =>
     f.endsWith(end),
   );
-  if (found.length !== 1) throw Error(`Expected one ${end}, found ${found}`);
-  return join(bundle, folder, found[0]);
+  const [file, ...others] = found;
+  if (!file || others.length)
+    throw Error(`Expected one ${end}, found ${found.join(", ")}`);
+  return join(bundle, folder, file);
 };
 const run = (file: string, args: string[]) => {
   console.log("$", file, ...args);
@@ -73,7 +75,7 @@ async function look(program: string) {
   }
 }
 const smoke = fileURLToPath(new URL("smoke.ts", import.meta.url));
-if (looking) await look(process.argv[3]);
+if (looking) await look(process.argv[3] ?? "");
 else if (process.platform === "win32") {
   const folder = join(mkdtempSync(join(tmpdir(), "np-install-")), "app");
   // NSIS reads everything after /D= as the folder, so it goes last.
@@ -81,10 +83,10 @@ else if (process.platform === "win32") {
   await look(join(folder, "nullpointer.exe"));
   run(join(folder, "uninstall.exe"), ["/S"]);
 } else {
-  const root = process.getuid?.() === 0 ? [] : ["sudo"];
-  const admin = (...args: string[]) => {
-    const [file, ...rest] = [...root, ...args];
-    run(file, rest);
+  const root = process.getuid?.() === 0;
+  const admin = (file: string, ...args: string[]) => {
+    if (root) run(file, args);
+    else run("sudo", [file, ...args]);
   };
   const seen = (program: string) =>
     // A window manager, so the test can close the window as a person would.

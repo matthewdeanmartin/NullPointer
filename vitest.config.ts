@@ -1,6 +1,21 @@
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  // Each test opens real databases, and shared CI disks can be very slow.
-  test: { testTimeout: 30_000, hookTimeout: 30_000 },
+  test: {
+    // Each test opens real databases, and shared CI disks can be very slow.
+    ...{ testTimeout: 30_000, hookTimeout: 30_000 },
+    coverage: {
+      include: ["server/**/*.ts", "contracts/**/*.ts"],
+      exclude: [
+        "**/*.test.ts",
+        // These run as programs of their own, which this cannot measure. The
+        // desktop, restore and browser tests start them for real.
+        "server/{bench,demo,desktop,local,pages,render,restore,start}.ts",
+      ],
+      reporter: ["text"],
+      skipFull: true,
+      // A floor, not a goal. Raise it when the real numbers move up.
+      thresholds: { statements: 90, branches: 84, functions: 88, lines: 90 },
+    },
+  },
 });

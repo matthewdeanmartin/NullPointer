@@ -35,7 +35,7 @@ const hosts = join(
 );
 export const mapped = (text: string) =>
   text.split(/\r?\n/).some((line) => {
-    const [address, ...names] = line.split("#")[0].trim().split(/\s+/);
+    const [address, ...names] = line.replace(/#.*/, "").trim().split(/\s+/);
     return (
       address === siteAddress && names.some((n) => n.toLowerCase() === siteName)
     );

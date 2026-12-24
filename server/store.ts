@@ -10,6 +10,25 @@ import {
   person as personSchema,
   type Person,
 } from "../contracts/person.ts";
+import {
+  rest as restFor,
+  type AnswerFact,
+  type QuestionFact,
+} from "../contracts/reputation.ts";
+import {
+  closingSettings,
+  noClosing,
+  limitSettings,
+  noPeers,
+  peerSettings,
+  postLimit,
+  usualLimits,
+  type LimitSettings,
+  type ClosingSettings,
+  type PeerSettings,
+  type QuestionReason,
+} from "../contracts/review.ts";
+import type { Happening } from "../contracts/timeline.ts";
 import { keywords, parseQuery, type State } from "../contracts/query.ts";
 import {
   blank,
@@ -17,6 +36,7 @@ import {
   type Summary,
   type Thread,
   type Draft,
+  type Following,
   type Similar,
 } from "../contracts/index.ts";
 
@@ -37,6 +57,12 @@ export function store(dir: string) {
   function one(sql: string, ...args: SQLInputValue[]) {
     return all(sql, ...args)[0];
   }
+  /** For a query that always has an answer, such as a count. */
+  function row(sql: string, ...args: SQLInputValue[]) {
+    const found = one(sql, ...args);
+    check(found, 500);
+    return found;
+  }
   function run(sql: string, ...args: SQLInputValue[]) {
     return db.prepare(sql).run(...args);
   }
@@ -56,34 +82,32 @@ export function store(dir: string) {
     run("VACUUM INTO ?", file);
     return file;
   }
-  const schema = one("pragma user_version").user_version;
-  check(schema <= 6);
+  const schema = row("pragma user_version").user_version;
+  check(schema <= 11);
+  // One copy from before the upgrade, however many steps it takes.
+  if (schema && schema < 11) backup();
   if (!schema) {
-    if (one("select count(*) n from sqlite_master").n) backup();
+    if (row("select count(*) n from sqlite_master").n) backup();
     tx(() =>
       db.exec(readFileSync(new URL("./001.sql", import.meta.url), "utf8")),
     );
   }
   if (schema < 2) {
-    if (schema) backup();
     tx(() =>
       db.exec(readFileSync(new URL("./002.sql", import.meta.url), "utf8")),
     );
   }
   if (schema < 3) {
-    if (schema) backup();
     tx(() =>
       db.exec(readFileSync(new URL("./003.sql", import.meta.url), "utf8")),
     );
   }
   if (schema < 4) {
-    if (schema) backup();
     tx(() =>
       db.exec(readFileSync(new URL("./004.sql", import.meta.url), "utf8")),
     );
   }
   if (schema < 5) {
-    if (schema) backup();
     // SQLite's own steps for rebuilding a table that others refer to.
     db.exec("PRAGMA foreign_keys=OFF");
     try {
@@ -96,9 +120,33 @@ export function store(dir: string) {
     }
   }
   if (schema < 6) {
-    if (schema) backup();
     tx(() =>
       db.exec(readFileSync(new URL("./006.sql", import.meta.url), "utf8")),
+    );
+  }
+  if (schema < 7) {
+    tx(() =>
+      db.exec(readFileSync(new URL("./007.sql", import.meta.url), "utf8")),
+    );
+  }
+  if (schema < 8) {
+    tx(() =>
+      db.exec(readFileSync(new URL("./008.sql", import.meta.url), "utf8")),
+    );
+  }
+  if (schema < 9) {
+    tx(() =>
+      db.exec(readFileSync(new URL("./009.sql", import.meta.url), "utf8")),
+    );
+  }
+  if (schema < 10) {
+    tx(() =>
+      db.exec(readFileSync(new URL("./010.sql", import.meta.url), "utf8")),
+    );
+  }
+  if (schema < 11) {
+    tx(() =>
+      db.exec(readFileSync(new URL("./011.sql", import.meta.url), "utf8")),
     );
   }
   const orm = drizzle(async (sql, params) => {
@@ -117,9 +165,9 @@ export function store(dir: string) {
     run("DELETE FROM search" + condition, ...args);
     run("INSERT INTO search SELECT * FROM documents" + condition, ...args);
   }
-  function summary(row: Record<string, any>): Summary {
-    check(row, 404);
-    const { draft: raw, ...rest } = row;
+  function summary(found: Record<string, any> | undefined): Summary {
+    check(found, 404);
+    const { draft: raw, ...rest } = found;
     return {
       ...rest,
       status: rest.submitted ? rest.status : "draft",
@@ -145,6 +193,8 @@ export function store(dir: string) {
     draft: (r) => r.status === "draft",
     submitted: (r) => r.status === "submitted",
     waiting: (r) => r.status === "revise",
+    duplicate: (r) => r.duplicate,
+    closed: (r) => r.closed,
     deleted: (r) => r.deleted,
   };
   /** Best match first when there is text, otherwise most recently changed. */
@@ -175,7 +225,7 @@ export function store(dir: string) {
           (!query.pointer || r.pointer.toLowerCase() === query.pointer) &&
           (!query.type || r.kind === query.type) &&
           (!query.answers ||
-            compare[query.answers.op](r.count, query.answers.n)),
+            compare[query.answers.op]?.(r.count, query.answers.n)),
       );
     const { words, phrases, not } = query;
     if (!words.length && !phrases.length && !not.length) return rows;
@@ -328,6 +378,165 @@ export function store(dir: string) {
     voice: setting("moderation.voice"),
     auto: setting("moderation.auto") === "1",
   });
+  /** Follows merged tags, and a watched tag is never also ignored. */
+  function following(): Following {
+    const saved = setting("following");
+    const { watched = [], ignored = [] } = saved
+      ? (JSON.parse(saved) as Partial<Following>)
+      : {};
+    const seen = canonical(watched);
+    return {
+      watched: seen,
+      ignored: canonical(ignored).filter((t) => !seen.includes(t)),
+    };
+  }
+  /** Notes something for the timeline that no other table dates. */
+  function log(
+    q: string,
+    kind: Happening["kind"],
+    {
+      who = null,
+      post = null,
+      detail = "",
+    }: { who?: string | null; post?: string | null; detail?: string } = {},
+  ) {
+    run(
+      "INSERT INTO events(q,kind,who,post,detail) VALUES(?,?,?,?,?)",
+      ...[q, kind, who, post, detail],
+    );
+  }
+  /** The author's vote. Changing your mind within minutes leaves one entry. */
+  function logVote(q: string, post: string | null, value: number) {
+    run(
+      "DELETE FROM events WHERE q=? AND kind='vote' AND post IS ? AND created>=datetime('now','-5 minutes')",
+      ...[q, post],
+    );
+    const before = one(
+      "SELECT 1 FROM events WHERE q=? AND kind='vote' AND post IS ?",
+      ...[q, post],
+    );
+    if (value || before)
+      log(q, "vote", { post, detail: value > 0 ? "▲" : value < 0 ? "▼" : "–" });
+  }
+  /** Everything that happened, newest first. */
+  function timeline(q: string): Happening[] {
+    get(q);
+    const author = "CASE WHEN bot IS NULL THEN NULL ELSE author END";
+    return all(
+      `SELECT at,kind,who,post,detail FROM (
+       SELECT created at,'revision' kind,NULL who,NULL post,CAST(version AS TEXT) detail,0 part,rowid n FROM revisions WHERE q=:q
+       UNION ALL SELECT created,type,${author},id,substr(body,1,120),1,rowid FROM posts WHERE q=:q
+       UNION ALL SELECT e.created,'edit',CASE WHEN p.bot IS NULL THEN NULL ELSE p.author END,p.id,'',2,e.rowid FROM edits e JOIN posts p ON p.id=e.post WHERE p.q=:q
+       UNION ALL SELECT created,'suggestion',author,NULL,why,3,rowid FROM suggestions WHERE q=:q
+       UNION ALL SELECT created,'outcome',NULL,answer,result,4,rowid FROM outcomes WHERE q=:q
+       UNION ALL SELECT created,'bounty',NULL,NULL,CAST(amount AS TEXT),5,rowid FROM bounties WHERE q=:q
+       UNION ALL SELECT created,'recall',NULL,NULL,score||'/10',6,rowid FROM recalls WHERE q=:q
+       UNION ALL SELECT created,kind,who,post,detail,7,rowid FROM events WHERE q=:q
+      ) ORDER BY at DESC,part DESC,n DESC`.replaceAll(":q", "?1"),
+      q,
+    ) as Happening[];
+  }
+  /** Settings saved by another version go back to off. */
+  function peer(): PeerSettings {
+    const saved = setting("peer");
+    return (saved && peerSettings.safeParse(JSON.parse(saved)).data) || noPeers;
+  }
+  function closing(): ClosingSettings {
+    const saved = setting("closing");
+    return (
+      (saved && closingSettings.safeParse(JSON.parse(saved)).data) || noClosing
+    );
+  }
+  function limits(): LimitSettings {
+    const saved = setting("limits");
+    return (
+      (saved && limitSettings.safeParse(JSON.parse(saved)).data) || usualLimits
+    );
+  }
+  /** The author did something here, so voices may go on. */
+  const present = (q: string) =>
+    run("UPDATE questions SET bot_turns=0,bot_posts=0 WHERE id=?", q);
+  /** Voices have done all they may on this question without the author. */
+  function stopped(q: string) {
+    const count = one(
+      "SELECT bot_turns,bot_posts FROM questions WHERE id=?",
+      q,
+    );
+    return (
+      !!count &&
+      (count["bot_turns"] >= limits().perQuestion ||
+        count["bot_posts"] >= postLimit)
+    );
+  }
+  /** Reviews and close votes left for today, on every question together. */
+  const left = () =>
+    limits().perDay -
+    row(
+      "SELECT count(*) n FROM runs WHERE purpose='turn' AND json_extract(spec,'$.role') IN ('reviewer','closer') AND created>=datetime('now','-1 day')",
+    ).n;
+  /** Other voices' answers that this one has not graded as they are now. */
+  const ungraded = (q: string, bot: string): string[] =>
+    all(
+      "SELECT id FROM posts p WHERE q=? AND type='answer' AND deleted IS NULL AND closed IS NULL AND bot IS NOT NULL AND bot<>? AND NOT EXISTS(SELECT 1 FROM peer_reviews r WHERE r.answer=p.id AND r.bot=? AND r.edits=(SELECT count(*) FROM edits WHERE post=p.id)) ORDER BY rowid LIMIT 5",
+      ...[q, bot, bot],
+    ).map((r) => r.id);
+  /** The author's own decision, which voices cannot undo. */
+  function closeByAuthor(
+    q: string,
+    reason: QuestionReason | null,
+    note: string,
+  ) {
+    const { closed } = live(q);
+    run(
+      "UPDATE questions SET closed=?,closed_note=?,closed_final=1 WHERE id=?",
+      ...[reason, reason ? note : "", q],
+    );
+    log(q, reason ? "close" : "reopen", { detail: reason ?? "" });
+    if (!reason && closed === "duplicate") repeat(q, null);
+  }
+  /** Applies the votes on the current version once there are enough. */
+  function tally(q: string, need: number) {
+    const { closed, closed_final } = live(q);
+    if (closed_final) return;
+    const votes = all(
+      "SELECT * FROM close_votes WHERE q=? AND version=(SELECT max(version) FROM revisions WHERE q=?) ORDER BY rowid",
+      ...[q, q],
+    );
+    const against = votes.filter((v) => v.reason);
+    if (closed && votes.length - against.length >= need) {
+      run(
+        "UPDATE questions SET closed=NULL,closed_note='',redeemed=1 WHERE id=?",
+        q,
+      );
+      log(q, "reopen", {
+        who: votes
+          .filter((v) => !v.reason)
+          .map((v) => v.author)
+          .join(", "),
+      });
+      if (closed === "duplicate") repeat(q, null);
+    } else if (!closed && against.length >= need) {
+      const count = (reason: string) =>
+        against.filter((v) => v.reason === reason).length;
+      const first = [...against].sort(
+        (a, b) => count(b.reason) - count(a.reason),
+      )[0]!;
+      run(
+        "UPDATE questions SET closed=?,closed_note=? WHERE id=?",
+        first.reason,
+        against
+          .filter((v) => v.reason === first.reason)
+          .map((v) => v.why)
+          .join("\n\n"),
+        q,
+      );
+      log(q, "close", {
+        who: against.map((v) => v.author).join(", "),
+        detail: first.reason,
+      });
+      if (first.reason === "duplicate") repeat(q, first.target);
+    }
+  }
   /** A profile saved by another version starts empty instead of failing. */
   function person(): Person {
     const saved = setting("person");
@@ -363,6 +572,9 @@ export function store(dir: string) {
         version: r.version,
         created: r.created,
       })),
+      voters: all("SELECT author FROM upvotes WHERE q=? ORDER BY rowid", q).map(
+        (r) => r.author,
+      ),
       // A suggestion for an older version no longer fits.
       suggestions: all(
         "SELECT * FROM suggestions WHERE q=? AND state='open' AND version=(SELECT version FROM questions WHERE id=?) ORDER BY rowid",
@@ -392,10 +604,120 @@ export function store(dir: string) {
         q,
         q,
       ) as Thread["links"],
+      main: one(
+        "SELECT id,json_extract(draft,'$.title') title FROM questions WHERE deleted IS NULL AND id=(SELECT duplicate FROM questions WHERE id=?)",
+        q,
+      ) as Thread["main"],
+      stopped: stopped(q),
+      closeVotes: all(
+        "SELECT author,reason,why FROM close_votes WHERE q=? AND version=(SELECT max(version) FROM revisions WHERE q=?) ORDER BY created",
+        ...[q, q],
+      ) as Thread["closeVotes"],
+      peers: all(
+        "SELECT answer,author,vote,scores,why FROM peer_reviews r WHERE q=? AND edits=(SELECT count(*) FROM edits WHERE post=r.answer) ORDER BY created",
+        q,
+      ).map((r) => ({ ...r, scores: JSON.parse(r.scores) })) as Thread["peers"],
+      bounties: all(
+        "SELECT amount,answer,created FROM bounties WHERE q=? ORDER BY rowid DESC",
+        q,
+      ) as Thread["bounties"],
+      recalls: all(
+        "SELECT attempt,author,score,feedback,created FROM recalls WHERE q=? ORDER BY rowid DESC",
+        q,
+      ) as Thread["recalls"],
       publication: p
         ? { slug: p.slug, base: p.base, copy: JSON.parse(p.copy) }
         : undefined,
     };
+  }
+  /** Points at the main question. A chain always ends at one that is not a duplicate. */
+  function repeat(q: string, target: string | null) {
+    live(q);
+    if (!target) {
+      run("UPDATE questions SET duplicate=NULL WHERE id=?", q);
+      return;
+    }
+    const main = live(get(target).duplicate ?? target).id;
+    check(main !== q);
+    run(
+      "UPDATE questions SET duplicate=? WHERE id=? OR duplicate=?",
+      main,
+      q,
+      q,
+    );
+  }
+  /** Pays the open bounty, if there is one, to a voice's answer. */
+  function award(q: string, answer: string) {
+    const paid = run(
+      "UPDATE bounties SET answer=? WHERE q=? AND answer IS NULL AND EXISTS(SELECT 1 FROM posts WHERE id=? AND bot IS NOT NULL)",
+      ...[answer, q, answer],
+    ).changes;
+    if (paid) log(q, "award", { post: answer });
+    return paid;
+  }
+  /** Keeps an attempt from memory and decides when to ask again. */
+  function recall(
+    q: string,
+    attempt: string,
+    score: number,
+    feedback = "",
+    author: string | null = null,
+  ) {
+    const before = one(
+      "SELECT days FROM recalls WHERE q=? ORDER BY rowid DESC LIMIT 1",
+      q,
+    )?.days;
+    run(
+      "INSERT INTO recalls(id,q,attempt,author,score,feedback,days) VALUES(?,?,?,?,?,?,?)",
+      ...[randomUUID(), q, attempt, author, score, feedback],
+      restFor(score, before),
+    );
+  }
+  /** Everything reputation, badges and the review queues are counted from. */
+  function facts(): QuestionFact[] {
+    const group = (rows: Record<string, any>[], key: string) => {
+      const map = new Map<string, any[]>();
+      for (const { [key]: k, ...r } of rows)
+        map.set(k, [...(map.get(k) ?? []), r]);
+      return (k: string) => map.get(k) ?? [];
+    };
+    const outcomes = group(
+      all("SELECT answer,result,created FROM outcomes ORDER BY rowid"),
+      "answer",
+    );
+    const answers = group(
+      all(
+        "SELECT p.q,p.id,p.bot,p.author,p.vote,p.id=q.accepted accepted,p.closed,p.created,coalesce((SELECT sum(amount) FROM bounties WHERE answer=p.id),0) bounty FROM posts p JOIN questions q ON q.id=p.q WHERE p.type='answer' AND p.deleted IS NULL ORDER BY p.rowid",
+      ),
+      "q",
+    );
+    const recalls = group(
+      all("SELECT q,score,days,created FROM recalls ORDER BY rowid"),
+      "q",
+    );
+    return all(
+      "SELECT id,draft,created,status,duplicate,repeats,closed,closed_final,redeemed,score-vote upvotes,EXISTS(SELECT 1 FROM revisions WHERE q=summaries.id) posted,coalesce((SELECT sum(amount) FROM bounties WHERE q=summaries.id),0) spent FROM summaries WHERE deleted IS NULL",
+    ).map(({ draft: raw, status, duplicate, posted, closed, ...r }) => {
+      const { title, tags } = JSON.parse(raw) as Draft;
+      return {
+        ...(r as Pick<
+          QuestionFact,
+          "id" | "created" | "repeats" | "upvotes" | "spent"
+        >),
+        ...{ title, tags, posted: !!posted, duplicate: !!duplicate },
+        waiting: status === "revise",
+        closed: !!closed,
+        redeemed: !!r.redeemed,
+        condemned: !!r.redeemed || (!!closed && !r.closed_final),
+        recalls: recalls(r.id),
+        answers: answers(r.id).map((a): AnswerFact => ({
+          ...a,
+          accepted: !!a.accepted,
+          closed: !!a.closed,
+          outcomes: outcomes(a.id),
+        })),
+      };
+    });
   }
   /** Moves a tag's questions to another tag and keeps the old name as a synonym. */
   function merge(from: string, into: string) {
@@ -410,7 +732,7 @@ export function store(dir: string) {
     );
     const affected = all("SELECT q FROM labels WHERE tag=?", from);
     for (const { q } of affected) {
-      const { draft: raw } = one("SELECT draft FROM questions WHERE id=?", q);
+      const { draft: raw } = row("SELECT draft FROM questions WHERE id=?", q);
       const d = JSON.parse(raw) as Draft;
       d.tags = [...new Set(d.tags.map((t) => (t === from ? target : t)))];
       // Same version on purpose: a renamed tag does not undo a review.
@@ -439,6 +761,7 @@ export function store(dir: string) {
         post,
       );
     } else run("UPDATE questions SET deleted=CURRENT_TIMESTAMP WHERE id=?", q);
+    log(q, "delete", { post });
     index(q);
   }
   function restore(q: string, post?: string) {
@@ -450,6 +773,7 @@ export function store(dir: string) {
       );
     } else
       check(run("UPDATE questions SET deleted=NULL WHERE id=?", q).changes);
+    log(q, "restore", { post });
     index(q);
   }
   /** Cannot be undone. Backups made earlier still hold a copy. */
@@ -472,7 +796,12 @@ export function store(dir: string) {
       const mine = "(SELECT key FROM runs WHERE q=?)";
       run("DELETE FROM reviews WHERE run IN " + mine, q);
       run("DELETE FROM evaluations WHERE run IN " + mine, q);
-      run("DELETE FROM outcomes WHERE q=?", q);
+      for (const table of [
+        ...["outcomes", "bounties", "recalls"],
+        ...["close_votes", "peer_reviews", "events"],
+      ])
+        run("DELETE FROM " + table + " WHERE q=?", q);
+      run("UPDATE questions SET duplicate=NULL WHERE duplicate=?", q);
       run(
         "DELETE FROM edits WHERE post IN (SELECT id FROM posts WHERE q=?)",
         q,
@@ -483,6 +812,7 @@ export function store(dir: string) {
       run("DELETE FROM runs WHERE q=?", q);
       run("DELETE FROM links WHERE q=? OR target=?", q, q);
       run("DELETE FROM suggestions WHERE q=?", q);
+      run("DELETE FROM upvotes WHERE q=?", q);
       for (const table of ["exports", "publications", "public_ids"])
         run("DELETE FROM " + table + " WHERE q=?", q);
       run("DELETE FROM questions WHERE id=?", q);
@@ -496,7 +826,7 @@ export function store(dir: string) {
   function similar(text: string, except?: string): Similar[] {
     const terms = keywords(text);
     if (!terms.length) return [];
-    const total = one("SELECT count(*) n FROM questions").n;
+    const total = row("SELECT count(*) n FROM questions").n;
     const scores = new Map<
       string,
       { score: number; hit?: string; best: number }
@@ -544,6 +874,23 @@ export function store(dir: string) {
       .filter((s) => s.title.trim());
   }
   return {
+    following,
+    log,
+    logVote,
+    timeline,
+    limits,
+    present,
+    stopped,
+    left,
+    peer,
+    closing,
+    ungraded,
+    closeByAuthor,
+    tally,
+    repeat,
+    award,
+    recall,
+    facts,
     amend,
     setting,
     person,
@@ -558,6 +905,7 @@ export function store(dir: string) {
     db,
     tx,
     one,
+    row,
     all,
     run,
     get,

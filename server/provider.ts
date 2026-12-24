@@ -40,6 +40,10 @@ export const cliPath = (s: Store, name: string) =>
 export function fingerprint(input: unknown) {
   return createHash("sha256").update(JSON.stringify(input)).digest("hex");
 }
+interface Message {
+  role: string;
+  content: string;
+}
 export function prepare(s: Store, q: string, r: RequestSpec) {
   const current = s.live(q);
   check(
@@ -49,7 +53,7 @@ export function prepare(s: Store, q: string, r: RequestSpec) {
   check(new Set(r.candidates).size === r.candidates.length);
   function candidate(id: string) {
     const a = s.one(
-      "SELECT body FROM posts WHERE id=? AND q=? AND type='answer' AND deleted IS NULL",
+      "SELECT body FROM posts WHERE id=? AND q=? AND type='answer' AND deleted IS NULL AND closed IS NULL",
       id,
       q,
     );
@@ -81,7 +85,7 @@ export function prepare(s: Store, q: string, r: RequestSpec) {
     }),
     candidates: r.candidates.map(candidate),
   };
-  const messages = [
+  const messages: [Message, Message] = [
     {
       role: "system",
       content: judge(s, r.persona?.card),
@@ -214,7 +218,7 @@ export const generate: Adapter = async (
     redirect: "error",
   });
   if (!response.ok) throw new RunError(explain(response.status));
-  const json = (await response.json()) as any;
+  const json = await response.json();
   const content =
     r.provider === "ollama"
       ? json.message.content
@@ -237,7 +241,7 @@ export function shuffled(ids: string[]) {
   const order = [...ids];
   for (let i = order.length - 1; i > 0; i--) {
     const j = randomInt(i + 1);
-    [order[i], order[j]] = [order[j], order[i]];
+    [order[i], order[j]] = [order[j]!, order[i]!];
   }
   return order;
 }
@@ -296,7 +300,7 @@ export function runner(s: Store, adapter: Adapter) {
           );
         });
       })
-      .catch((e) => {
+      .catch((e: unknown) => {
         if (s.db.isOpen)
           s.run(
             "UPDATE runs SET state=?,error=?,finished=CURRENT_TIMESTAMP WHERE key=? AND state='running'",

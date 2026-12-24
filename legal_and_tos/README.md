@@ -17,7 +17,9 @@ Contents: [rules to keep](#rules-to-keep) · [Anthropic](#anthropic) · [OpenAI]
    It must not show its own Claude or ChatGPT login form or relay the code.
 4. Never call the Anthropic or OpenAI API directly with a subscription token.
 5. One person, their own account. A turn starts only from something the person just did: asking,
-   replying, naming a voice or reporting a failure. Voices cannot start each other. No schedules, no account
+   replying, naming a voice or reporting a failure. Voices cannot start each other. Reviews by Claude or
+   Codex wait for a button unless the user allows them to follow new answers. That setting is off, and
+   hard limits apply either way. No schedules, no account
    rotation or pooling, no hosted or shared mode on subscription credentials.
 6. Keep API keys available as an equal choice. Do not hide a vendor's authentication methods.
 7. Name vendors in plain text only. No vendor logos and no vendor names in product or feature names.

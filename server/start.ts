@@ -79,7 +79,7 @@ function report(e: unknown) {
   if (service)
     appendFileSync(
       join(dir, "service.log"),
-      `${new Date().toISOString()} ${e instanceof Error ? e.message : e}\n`,
+      `${new Date().toISOString()} ${e instanceof Error ? e.message : String(e)}\n`,
     );
 }
 /**
@@ -100,7 +100,7 @@ function supervise() {
 }
 if (service && !process.env["NULLPOINTER_CHILD"]) supervise();
 else
-  await run().catch((e) => {
+  await run().catch((e: unknown) => {
     report(e);
     process.exitCode = 1;
   });

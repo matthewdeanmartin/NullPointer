@@ -131,7 +131,7 @@ function sources(s: Store) {
   const entries = rows.map(({ q, version, content }) => {
     const page = JSON.parse(content);
     const answers = s.all(
-      "SELECT id,body FROM posts WHERE q=? AND type='answer' AND deleted IS NULL ORDER BY rowid",
+      "SELECT id,body FROM posts WHERE q=? AND type='answer' AND deleted IS NULL AND closed IS NULL ORDER BY rowid",
       q,
     );
     const slug =

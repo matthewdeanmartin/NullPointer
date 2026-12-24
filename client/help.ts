@@ -130,6 +130,8 @@ export class Help {
     "answer",
     "moderator",
     "judge",
+    "peer",
+    "closer",
   ];
   settings = signal<Settings | null>(null);
   term = signal("");
@@ -150,7 +152,7 @@ export class Help {
       )
       .filter(([, items]) => items.length);
   });
-  steps = [
+  steps: [string, string][] = [
     ["Draft", "Everything you type is saved on this computer."],
     [
       "Posted",
@@ -169,7 +171,7 @@ export class Help {
       "You recorded that an answer worked. Accepting only marks your preferred one.",
     ],
   ];
-  types = [
+  types: [string, string][] = [
     ["general", "One clear question and the constraints that matter."],
     [
       "debugging",
@@ -178,7 +180,7 @@ export class Help {
     ["concept", "A focused title can be enough."],
     ["comparison", "The options and how you will decide between them."],
   ];
-  operators = [
+  operators: [string, string][] = [
     ["sqlite locked", "Both words, in the title, question, a reply or a note."],
     ['"database is locked"', "Exactly this text, including punctuation."],
     [
@@ -188,18 +190,18 @@ export class Help {
     ["[python]", "Questions with this tag or one of its synonyms."],
     [
       "is:verified",
-      "Also answered, unanswered, accepted, unverified, saved, published, draft, submitted, waiting and deleted.",
+      "Also answered, unanswered, accepted, unverified, saved, published, draft, submitted, waiting, duplicate, closed and deleted.",
     ],
     ["answers:>2", "By number of answers. Use a number, >, <, >= or <=."],
     ['pointer:"Home improvement"', "Questions under one Pointer."],
     ["type:debugging", "Also general, concept and comparison."],
   ];
-  links = [
+  links: [string, string][] = [
     ["features", "Find a feature"],
     ["path", "How a thread goes"],
     ["types", "What each question type needs"],
     ["search", "Search"],
-    ...this.shown.map((n) => [n, promptText[n][0]]),
+    ...this.shown.map((n): [string, string] => [n, promptText[n][0]]),
     ["privacy", "What leaves this computer"],
     ["limits", "What a request costs"],
   ];

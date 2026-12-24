@@ -22,6 +22,8 @@ export interface Seed {
     note: string;
   }[];
   saved?: boolean;
+  /** Voices whose check it passed. */
+  voters?: string[];
   links?: string[];
 }
 const q = (
@@ -35,6 +37,7 @@ const q = (
 export const seeds: Seed[] = [
   {
     id: "slow-dedupe",
+    voters: ["Socrates"],
     days: 2,
     draft: q(
       "Programming",

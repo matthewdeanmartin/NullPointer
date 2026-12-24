@@ -135,6 +135,42 @@
         {{t('Delete permanently')}}
       </button>
     </div>
+    } @if(q.main;as main){
+    <div class="warning row">
+      <span class="grow"
+        >{{t('You asked this before:')}}
+        <a [routerLink]="['/q',main.id]">{{main.title}}</a></span
+      >
+      @if(!q.deleted){<button
+        (click)="action({action:'duplicate',target:null})"
+      >
+        {{t('Not a duplicate')}}</button
+      >}
+    </div>
+    } @if(q.stopped&&!q.deleted){
+    <p class="warning" role="status">
+      {{t('The voices reached their limit here and are waiting for you. Reply,
+      edit or ask again to let them go on.')}}
+    </p>
+    } @if(q.closed&&!q.deleted){
+    <div class="warning">
+      <p>
+        <b>{{t('Closed')}}: {{t('question-'+q.closed)}}</b>
+        @if(!q.closed_final){ · {{t('Voted by')}} @for(v of q.closeVotes;track
+        v.author){@if(v.reason){ {{v.author}} }}}
+      </p>
+      @if(q.closed_note){
+      <div [innerHTML]="markdown(q.closed_note)"></div>
+      } @if(!q.closed_final){
+      <p>
+        {{t('Edit the question and post it again, and they will vote on opening
+        it. Or overrule them.')}}
+      </p>
+      }
+      <button (click)="action({action:'closeQuestion',reason:null})">
+        {{t(q.closed_final?'Reopen':'Overrule and reopen')}}
+      </button>
+    </div>
     } @if(edit){
     <h1>{{t(q.title?'Edit question':'Ask a question')}}</h1>
     <div class="grid">
@@ -226,216 +262,353 @@
       </aside>
     </div>
     }@else{
-    <div class="grid" [attr.inert]="q.deleted?'':null">
-      <div>
-        <div class="row">
-          <span class="pill">{{t(q.status)}}</span
-          ><small>{{t('Revision')}} {{q.version}} · {{date(q.updated)}}</small>
-          <button class="link" (click)="modal('Revision history')">
-            {{t('Revision history')}}
-          </button>
-        </div>
-        <h1 id="heading" tabindex="-1">{{q.title||t('Untitled draft')}}</h1>
-        <article [innerHTML]="markdown(q.body)"></article>
-        <div class="row">
-          @for(tag of q.tags;track tag){<button
-            class="usa-tag"
-            (click)="filterBy(tag)"
-          >
-            {{tag}}</button
-          >}
-          <div class="grow"></div>
-          <button [disabled]="moderating" (click)="moderate()">
-            {{t(moderating?'Checking…':'Check my question')}}</button
-          ><button (click)="edit=true;focus('title')">{{t('Edit')}}</button
-          ><button (click)="create(q.id)">{{t('Follow up')}}</button
-          ><button class="link" (click)="remove()">{{t('Delete')}}</button>
-        </div>
-        @for(s of q.suggestions;track s.id){<np-suggestion
-          [suggestion]="s"
-          [question]="q"
-          [lang]="lang"
-          (use)="decide($event,'used')"
-          (dismiss)="decide($event,'dismissed')"
-        />} @if(q.rejected&&!q.suggestions.length){
-        <p>
-          <button class="link" (click)="undoReject(q.rejected)">
-            {{t('Bring back the rejected edit')}}
-          </button>
-        </p>
-        } @if(looksGood){
-        <p class="success" role="status">
-          {{t('The moderator has nothing to fix. This is ready for answers.')}}
-        </p>
-        } @for(link of q.links;track link.id){
-        <p>↗ <a [routerLink]="['/q',link.id]">{{link.title||t('draft')}}</a></p>
-        }
-        <ng-container
-          [ngTemplateOutlet]="comments"
-          [ngTemplateOutletContext]="{parent:null}"
-        />
-        <div class="row answersHead">
-          <h2>{{t('Answers')}} ({{q.count}})</h2>
-          <div class="grow"></div>
-          @if(q.count>1){<select
-            [attr.aria-label]="t('Sort answers')"
-            [(ngModel)]="answerSort"
-          >
-            <option value="best">{{t('What worked first')}}</option>
-            <option value="newest">{{t('Newest first')}}</option>
-            <option value="oldest">{{t('Oldest first')}}</option></select
-          >}
-        </div>
-        @for(p of answers;track p.id){
-        <article class="card" [id]="p.id" [class.accepted]="q.accepted===p.id">
+    <fieldset class="bare" role="presentation" [disabled]="!!q.deleted">
+      <div class="grid">
+        <div>
           <div class="row">
-            <strong>{{p.run?p.author:t('You')}}</strong
-            ><small
-              >{{date(p.created)}} · {{t('Revision')}} {{p.version}}</small
+            <ng-container
+              [ngTemplateOutlet]="voting"
+              [ngTemplateOutletContext]="{vote:q.vote,score:q.score,answer:null}"
+            />
+            <span class="pill"
+              >{{t(q.closed?'closed':q.duplicate?'duplicate':q.status)}}</span
             >
-            <a [routerLink]="['/q',q.id]" [fragment]="p.id">#{{number(p)}}</a>
-            @if(p.history.length){<small>{{t('edited')}}</small>}
-            @if(q.accepted===p.id){<span class="pill">✓ {{t('Accepted')}}</span
-            >}
+            @if(q.repeats){<span class="pill"
+              >{{t('Times asked')}}: {{q.repeats+1}}</span
+            >} @if(openBounty;as b){<span class="pill bounty"
+              >{{t('Bounty')}} {{b.amount}}</span
+            >}<small
+              >{{t('Revision')}} {{q.version}} · {{date(q.updated)}}</small
+            >
+            <button class="link" (click)="modal('Revision history')">
+              {{t('Revision history')}}</button
+            ><button class="link" (click)="showTimeline()">
+              {{t('Timeline')}}
+            </button>
           </div>
-          <ng-container
-            [ngTemplateOutlet]="content"
-            [ngTemplateOutletContext]="{p}"
-          />
-          @if(runFor(p);as r){<small>{{r.provider}} · {{r.model}}</small>}
-          <div class="row actions">
-            <button
-              [attr.aria-pressed]="p.vote===1"
-              (click)="action({action:'vote',answer:p.id,value:p.vote===1?0:1})"
+          <h1 id="heading" tabindex="-1">{{q.title||t('Untitled draft')}}</h1>
+          <article [npText]="q.body" [npLang]="lang"></article>
+          @if(q.voters.length){
+          <p>
+            <small
+              >▲ {{t('Passed the check and voted up by')}} {{q.voters.join(',
+              ')}}</small
             >
-              {{t('Helped')}}</button
-            ><button
-              [attr.aria-pressed]="p.vote===-1"
-              (click)="action({action:'vote',answer:p.id,value:p.vote===-1?0:-1})"
-            >
-              {{t("Didn't help")}}
-            </button>
-            @if(!p.run&&editing!==p.id){<button
-              (click)="editing=p.id;text['edit']=p.body"
-            >
-              {{t('Edit')}}</button
-            >}<button
-              (click)="action({action:'accept',answer:q.accepted===p.id?null:p.id})"
-            >
-              {{t(q.accepted===p.id?'Unaccept':'Accept')}}
-            </button>
-            <button (click)="outcomeFor=p.id;note='';modal('Record outcome')">
-              {{t('Record outcome')}}
-            </button>
-            <button class="link" (click)="remove(p.id)">{{t('Delete')}}</button>
-          </div>
-          @for(o of q.outcomes;track $index){@if(o.answer===p.id){
-          <p class="inset">
-            <b>{{t(o.result)}}</b> · {{date(o.created)}} · {{o.environment}}<br />{{o.note}}
           </p>
-          }}
+          }
+          <div class="row">
+            @for(tag of q.tags;track tag){<button
+              class="usa-tag"
+              (click)="filterBy(tag)"
+            >
+              {{tag}}</button
+            >}
+            <div class="grow"></div>
+            <button [disabled]="moderating" (click)="moderate()">
+              {{t(moderating?'Checking…':'Check my question')}}</button
+            ><button (click)="edit=true;focus('title')">{{t('Edit')}}</button
+            ><button (click)="create(q.id)">{{t('Follow up')}}</button
+            >@if(!q.duplicate){<button class="link" (click)="findRepeat()">
+              {{t('Duplicate')}}</button
+            >}@if(!q.closed){<button
+              class="link"
+              (click)="startClosingQuestion()"
+            >
+              {{t('Close')}}</button
+            >}<button class="link" (click)="remove()">{{t('Delete')}}</button>
+          </div>
+          @if(!q.closed&&q.closeVotes.length){
+          <details>
+            <summary>
+              {{t('Votes on this question')}} ({{q.closeVotes.length}})
+            </summary>
+            @for(v of q.closeVotes;track v.author){
+            <p>
+              <b>{{v.author}}</b> · {{t(v.reason?'question-'+v.reason:'Keep
+              open')}}<br />{{v.why}}
+            </p>
+            }
+          </details>
+          } @for(s of q.suggestions;track s.id){<np-suggestion
+            [suggestion]="s"
+            [question]="q"
+            [lang]="lang"
+            (use)="decide($event,'used')"
+            (dismiss)="decide($event,'dismissed')"
+          />} @if(q.rejected&&!q.suggestions.length){
+          <p>
+            <button class="link" (click)="undoReject(q.rejected)">
+              {{t('Bring back the rejected edit')}}
+            </button>
+          </p>
+          } @if(looksGood){
+          <p class="success" role="status">
+            {{t('The moderator has nothing to fix. This is ready for
+            answers.')}}
+          </p>
+          } @for(link of q.links;track link.id){
+          <p>
+            ↗ <a [routerLink]="['/q',link.id]">{{link.title||t('draft')}}</a>
+          </p>
+          }
           <ng-container
             [ngTemplateOutlet]="comments"
-            [ngTemplateOutletContext]="{parent:p.id}"
+            [ngTemplateOutletContext]="{parent:null}"
           />
-        </article>
-        } @if(deletedPosts.length){
-        <p>
-          <button class="link" (click)="modal('Deleted replies')">
-            {{t('Deleted replies')}} ({{deletedPosts.length}})
-          </button>
-        </p>
-        }
-        <np-editor
-          [label]="t('Your answer')+' · Markdown'"
-          [lang]="lang"
-          [(ngModel)]="text['answer']"
-        />
-        <button
-          (click)="post('answer','answer')"
-          [disabled]="!text['answer']?.trim()"
-        >
-          {{t('Post answer')}}
-        </button>
-      </div>
-      <aside>
-        <section class="stack">
-          <h2>{{t('Who can help')}}</h2>
-          @for(p of helpers;track p.id){
-          <div class="row helper">
-            <div class="grow">
-              <b>{{p.name}}</b><br /><small
-                >{{working(p.id)?t('Reading the thread…'):p.model||t('Not
-                configured')}}</small
-              >
-            </div>
-            @if(working(p.id);as r){<button (click)="cancel(r.key)">
-              {{t('Stop')}}</button
-            >}@else{<button
-              [class.primary]="p.id===active.id"
-              [attr.aria-label]="t(p.model?'Ask':'Set up')+' '+p.name"
-              (click)="ask(p)"
+          <div class="row answersHead">
+            <h2>{{t('Answers')}} ({{q.count}})</h2>
+            <div class="grow"></div>
+            @if(q.count>1){<select
+              [attr.aria-label]="t('Sort answers')"
+              [(ngModel)]="answerSort"
             >
-              {{t(p.model?'Ask':'Set up')}}</button
+              <option value="best">{{t('What worked first')}}</option>
+              <option value="newest">{{t('Newest first')}}</option>
+              <option value="oldest">{{t('Oldest first')}}</option></select
             >}
           </div>
-          }
-          <small
-            >{{t('They read the whole thread. Reply to one in a comment, or name
-            anyone with @, and they get another turn.')}}</small
+          @for(p of answers;track p.id){
+          <article
+            class="card"
+            [id]="p.id"
+            [class.accepted]="q.accepted===p.id"
           >
-          <a routerLink="/users">{{t('Add or change voices')}}</a>
-          <ng-container [ngTemplateOutlet]="connect" />
-          @if(q.count>1){
-          <h3>{{t('Compare answers')}}</h3>
-          @for(a of posts('answer');track a.id){<label
-            ><input
-              type="checkbox"
-              [checked]="candidates.includes(a.id)"
-              (change)="toggle(candidates,a.id)"
-            />
-            #{{number(a)}} {{a.run?a.author:t('You')}}</label
-          >}
-          <button
-            [disabled]="candidates.length<2||candidates.length>5"
-            (click)="judge()"
-          >
-            {{t('Preview judge request')}}
-          </button>
-          }
-        </section>
-        <section>
-          <h2>{{t('Activity')}}</h2>
-          <div aria-live="polite">
-            @for(r of q.runs;track r.key){
-            <div class="event">
-              <b
-                >{{t(r.role==='moderator'?'Moderation':r.purpose)}} ·
-                {{t(r.state)}}</b
-              ><br /><small
-                >{{r.persona?.name||r.model}} · {{t('Revision')}} {{r.version}}
-                · {{date(r.created)}}</small
+            <div class="row">
+              <strong>{{p.run?p.author:t('You')}}</strong
+              ><small [title]="t('reputation')"
+                >{{reputationOf(p.bot)}}<span class="sr">
+                  {{t('reputation')}}</span
+                ></small
+              ><small
+                >{{date(p.created)}} · {{t('Revision')}} {{p.version}}</small
               >
-              @if(r.error){
-              <p class="warning">{{t(r.error)}}</p>
-              } @if(r.state==='running'){<button (click)="cancel(r.key)">
-                {{t('Cancel')}}</button
-              >} @else{
-              @if(r.state!=='done'&&r.purpose==='turn'&&r.persona){<button
-                (click)="r.role==='moderator'?moderate():ask(r.persona)"
-              >
-                {{t('Ask again')}}</button
+              <a [routerLink]="['/q',q.id]" [fragment]="p.id">#{{number(p)}}</a>
+              @if(p.history.length){<small>{{t('edited')}}</small>}
+              @if(q.accepted===p.id){<span class="pill"
+                >✓ {{t('Accepted')}}</span
+              >} @if(prizeFor(p.id);as n){<span class="pill bounty"
+                >{{t('Bounty')}} +{{n}}</span
               >}
-              <button class="link" (click)="detail=r;modal('Details')">
-                {{t('Details')}}
+            </div>
+            @if(p.closed){
+            <p class="warning">
+              <b>{{t('Closed')}}: {{t('close-'+p.closed)}}</b>
+              {{p.closed_note}}
+            </p>
+            <details>
+              <summary>{{t('Show the closed answer')}}</summary>
+              <div [innerHTML]="markdown(p.body)"></div>
+            </details>
+            <div class="row actions">
+              <button
+                (click)="action({action:'close',answer:p.id,reason:null})"
+              >
+                {{t('Reopen')}}
               </button>
+              <button class="link" (click)="remove(p.id)">
+                {{t('Delete')}}
+              </button>
+            </div>
+            }@else{
+            <ng-container
+              [ngTemplateOutlet]="content"
+              [ngTemplateOutletContext]="{p}"
+            />
+            @if(runFor(p);as r){<small>{{r.provider}} · {{r.model}}</small>}
+            <div class="row actions">
+              <ng-container
+                [ngTemplateOutlet]="voting"
+                [ngTemplateOutletContext]="{vote:p.vote,score:p.vote,answer:p.id}"
+              />
+              @if(!p.run&&editing!==p.id){<button
+                (click)="editing=p.id;text['edit']=p.body"
+              >
+                {{t('Edit')}}</button
+              >}<button
+                (click)="action({action:'accept',answer:q.accepted===p.id?null:p.id})"
+              >
+                {{t(q.accepted===p.id?'Unaccept':'Accept')}}
+              </button>
+              <button (click)="outcomeFor=p.id;note='';modal('Record outcome')">
+                {{t('Record outcome')}}
+              </button>
+              @if(p.run?openBounty:null;as b){<button
+                (click)="action({action:'award',answer:p.id})"
+              >
+                {{t('Award bounty')}}</button
+              >}<button class="link" (click)="startClosing(p.id)">
+                {{t('Close answer')}}
+              </button>
+              <button class="link" (click)="remove(p.id)">
+                {{t('Delete')}}
+              </button>
+            </div>
+            } @if(peersOf(p.id);as reviews){@if(reviews.length){
+            <details>
+              <summary>
+                {{t('Peer review')}}: ▲ {{peerCount(p.id,1)}} · ▼
+                {{peerCount(p.id,-1)}} · {{t('no vote')}} {{peerCount(p.id,0)}}
+              </summary>
+              @for(r of reviews;track r.author){
+              <p>
+                <b>{{r.author}}</b> {{r.vote>0?'▲':r.vote<0?'▼':'·'}}
+                <small>{{rubric(r.scores)}}</small><br />{{r.why}}
+              </p>
               }
+            </details>
+            }} @for(o of q.outcomes;track $index){@if(o.answer===p.id){
+            <p class="inset">
+              <b>{{t(o.result)}}</b> · {{date(o.created)}} ·
+              {{o.environment}}<br />{{o.note}}
+            </p>
+            }}
+            <ng-container
+              [ngTemplateOutlet]="comments"
+              [ngTemplateOutletContext]="{parent:p.id}"
+            />
+          </article>
+          } @if(deletedPosts.length){
+          <p>
+            <button class="link" (click)="modal('Deleted replies')">
+              {{t('Deleted replies')}} ({{deletedPosts.length}})
+            </button>
+          </p>
+          }
+          <np-editor
+            [label]="t('Your answer')+' · Markdown'"
+            [lang]="lang"
+            [(ngModel)]="text['answer']"
+          />
+          <button
+            (click)="post('answer','answer')"
+            [disabled]="!text['answer']?.trim()"
+          >
+            {{t('Post answer')}}
+          </button>
+        </div>
+        <aside>
+          <section class="stack">
+            <h2>{{t('Who can help')}}</h2>
+            @for(p of helpers;track p.id){
+            <div class="row helper">
+              <div class="grow">
+                <b>{{p.name}}</b><br /><small
+                  >{{working(p.id)?t('Reading the thread…'):p.model||t('Not
+                  configured')}}</small
+                >
+                @if(fit(p.id);as tags){@if(tags.length){
+                <br /><small
+                  >@if(p.id===suggested){<b>{{t('Best record here')}}: </b>}
+                  @for(f of tags;track f.tag){ {{f.n}} [{{f.tag}}] }</small
+                >}}
+              </div>
+              @if(working(p.id);as r){<button (click)="cancel(r.key)">
+                {{t('Stop')}}</button
+              >}@else{<button
+                [class.primary]="p.id===active.id"
+                [attr.aria-label]="t(p.model?'Ask':'Set up')+' '+p.name"
+                (click)="ask(p)"
+              >
+                {{t(p.model?'Ask':'Set up')}}</button
+              >}
             </div>
             }
-          </div>
-        </section>
-      </aside>
-    </div>
+            <small
+              >{{t('They read the whole thread. Reply to one in a comment, or
+              name anyone with @, and they get another turn.')}}</small
+            >
+            @if(reviewable){<button [disabled]="reviewing" (click)="askPeers()">
+              {{t(reviewing?'Reviewing…':'Ask for peer review')}}</button
+            >} @if(ready.length>1&&!q.closed){<button (click)="chooseSeveral()">
+              {{t('Ask several')}}</button
+            >}
+            <a routerLink="/users">{{t('Add or change voices')}}</a>
+            @if(!q.verified&&!q.closed&&!openBounty&&ready.length){
+            <h3>{{t('Stuck?')}}</h3>
+            @if(affordable.length){<button (click)="startBounty()">
+              {{t('Offer a bounty')}}</button
+            >}@else{<small
+              >{{t('A bounty costs at least 25 reputation. You have')}}
+              {{reputationOf(null)}}.</small
+            >}}
+            <ng-container [ngTemplateOutlet]="connect" />
+            @if(judgeable.length>1){
+            <h3>{{t('Compare answers')}}</h3>
+            @for(a of judgeable;track a.id){<label
+              ><input
+                type="checkbox"
+                [checked]="candidates.includes(a.id)"
+                (change)="toggle(candidates,a.id)"
+              />
+              #{{number(a)}} {{a.run?a.author:t('You')}}</label
+            >}
+            <button
+              [disabled]="candidates.length<2||candidates.length>5"
+              (click)="judge()"
+            >
+              {{t('Preview judge request')}}
+            </button>
+            }
+          </section>
+          <section>
+            <h2>{{t('Activity')}}</h2>
+            <div aria-live="polite">
+              @for(r of q.runs;track r.key){
+              <div class="event">
+                <b
+                  >{{t(r.role==='moderator'?'Moderation':r.role==='reviewer'?'Peer
+                  review':r.role==='closer'?'Close
+                  vote':r.role==='grader'?'Grading':r.blind?'Separate
+                  answer':r.purpose)}} · {{t(r.state)}}</b
+                ><br /><small
+                  >{{r.persona?.name||r.model}} · {{t('Revision')}}
+                  {{r.version}} · {{date(r.created)}}</small
+                >
+                @if(r.error){
+                <p class="warning">{{t(r.error)}}</p>
+                } @if(r.state==='running'){<button (click)="cancel(r.key)">
+                  {{t('Cancel')}}</button
+                >} @else{
+                @if(r.state!=='done'&&r.purpose==='turn'&&r.persona){<button
+                  (click)="retry(r)"
+                >
+                  {{t('Ask again')}}</button
+                >}
+                <button class="link" (click)="detail=r;modal('Details')">
+                  {{t('Details')}}
+                </button>
+                }
+              </div>
+              }
+            </div>
+          </section>
+        </aside>
+      </div>
+    </fieldset>
+    <ng-template #voting let-vote="vote" let-score="score" let-answer="answer">
+      <div
+        class="row votes"
+        role="group"
+        [attr.aria-label]="t('Votes')+': '+score"
+      >
+        <button
+          [title]="t('Vote up')"
+          [attr.aria-label]="t('Vote up')"
+          [attr.aria-pressed]="vote===1"
+          (click)="action({action:'vote',answer,value:vote===1?0:1})"
+        >
+          ▲</button
+        ><b>{{score}}</b
+        ><button
+          [title]="t('Vote down')"
+          [attr.aria-label]="t('Vote down')"
+          [attr.aria-pressed]="vote===-1"
+          (click)="action({action:'vote',answer,value:vote===-1?0:-1})"
+        >
+          ▼
+        </button>
+      </div>
+    </ng-template>
     <ng-template #content let-p="p">
       @if(editing===p.id){<np-editor
         [label]="t('Edit')"
@@ -448,7 +621,7 @@
       @if(sensitive(p.body)){<small class="warning"
         >{{t('Possible sensitive text. Scanners can miss secrets.')}}</small
       >}
-      <div [innerHTML]="markdown(p.body)"></div>
+      <div [npText]="p.body" [npLang]="lang"></div>
       @if(p.history.length){
 
       <button
@@ -472,7 +645,16 @@
             [ngTemplateOutletContext]="{p:c}"
           />
           <div class="row">
-            <button (click)="includeComment(c)">{{t('Add to question')}}</button
+            @if(c.run){<button
+              class="read"
+              [title]="t('Vote up, so you know you read it')"
+              [attr.aria-label]="t('Vote up, so you know you read it')"
+              [attr.aria-pressed]="c.vote===1"
+              (click)="action({action:'read',comment:c.id,value:c.vote!==1})"
+            >
+              ▲</button
+            >}<button (click)="includeComment(c)">
+              {{t('Add to question')}}</button
             >@if(!c.run&&editing!==c.id){<button
               (click)="editing=c.id;text['edit']=c.body"
             >
@@ -504,7 +686,25 @@
         >}
       </div>
     </ng-template>
-    } } @else if(loaded()){@switch(page){ @case('tags'){
+    } } @else if(loaded()){
+    <ng-template #follow let-tag="tag">
+      <div class="row votes">
+        <button
+          [attr.aria-label]="t('Watch')+' '+tag"
+          [attr.aria-pressed]="following.watched.includes(tag)"
+          (click)="followTag(tag,'watched')"
+        >
+          {{t('Watch')}}</button
+        ><button
+          [attr.aria-label]="t('Ignore')+' '+tag"
+          [attr.aria-pressed]="following.ignored.includes(tag)"
+          (click)="followTag(tag,'ignored')"
+        >
+          {{t('Ignore')}}
+        </button>
+      </div>
+    </ng-template>
+    @switch(page){ @case('tags'){
     <h1>{{t('Tags')}}</h1>
     <p>{{t('Choose a tag to see related questions on Home.')}}</p>
     <div class="row filters">
@@ -545,6 +745,10 @@
         @if(aliases(tag.tag).length){<small
           >{{t('Also')}}: {{aliases(tag.tag).join(', ')}}</small
         >}
+        <ng-container
+          [ngTemplateOutlet]="follow"
+          [ngTemplateOutletContext]="{tag:tag.tag}"
+        />
         <div class="row">
           <small>{{tag.total}} {{t('Questions')}}</small>
           <div class="grow"></div>
@@ -563,11 +767,15 @@
         {{t('Next')}}</button
       >}
     </div>
-    } @case('help'){<np-help [lang]="lang" />} @case('users'){
+    } @case('review'){<np-review
+      [lang]="lang"
+      [voices]="profiles"
+      [active]="active.id"
+    />} @case('help'){<np-help [lang]="lang" />} @case('users'){
     <div class="row">
       <h1>{{t('Voices')}}</h1>
       <div class="grow"></div>
-      <button class="primary" (click)="configure(profiles[1],true)">
+      <button class="primary" (click)="configure(profiles[1]??active,true)">
         {{t('Add voice')}}
       </button>
     </div>
@@ -578,7 +786,10 @@
     <div class="tiles">
       <article class="tile">
         <h2><a routerLink="/profile">{{t('You')}}</a></h2>
-        <p>{{points}} {{t('points')}} · {{earned}} {{t('badges')}}</p>
+        <p>
+          {{reputationOf(null)}} {{t('reputation')}} · {{earned}}
+          {{t('badges')}}
+        </p>
       </article>
       @for(p of profiles;track p.id){
       <article class="tile">
@@ -587,6 +798,17 @@
           >{{providerName(p.provider)}} · {{p.model||t('Not configured')}}
           {{appState(p)?' · '+t(appState(p)):''}}</small
         >
+        <small
+          >{{reputationOf(p.id)}} {{t('reputation')}} @for(s of
+          strengths(p.id);track s[0]){ · {{s[1]}} [{{s[0]}}]}</small
+        >
+        @if(badgesOf(p.id);as own){@if(own.length){
+        <small
+          >@for(b of own;track b.name){<span [title]="t(b.how)"
+            ><span class="gold" aria-hidden="true">●</span> {{t(b.name)}}
+            {{b.count>1?'×'+b.count:''}} </span
+          >}</small
+        >}}
         <p>
           {{p.card||t(p.provider==='practice'?'Offline simulator':'Default
           voice')}}
@@ -621,6 +843,7 @@
         <ng-container [ngTemplateOutlet]="configuration" />
         <h2 id="moderation">{{t('Moderation')}}</h2>
         <np-moderation [lang]="lang" [voices]="profiles" />
+        <np-peers [lang]="lang" [voices]="profiles" />
         <h2 id="prompts">{{t('Prompts and rubrics')}}</h2>
         <p>
           {{t('Voices are told this before each turn, along with their character
@@ -699,7 +922,7 @@
       <label
         >{{t('Review public text')}}<select [(ngModel)]="slug">
           @for(s of slugs;track s){
-          <option [value]="s">{{$index+1}}. {{copies[s].title}}</option>
+          <option [value]="s">{{$index+1}}. {{copies[s]?.title}}</option>
           }
         </select></label
       >
@@ -770,15 +993,24 @@
     }} @case('profile'){
     <h1>{{t('Your profile')}}</h1>
     <np-person [lang]="lang" />
-    <h2>{{points}} {{t('points')}} · {{earned}} {{t('badges')}}</h2>
+    <h2>
+      {{reputationOf(null)}} {{t('reputation')}} · {{earned}} {{t('badges')}}
+    </h2>
     <p>
-      {{t('5 points per submitted question, 10 per personal answer, 15 per
-      verified question.')}}
+      {{t('You earn 5 per posted question, 10 per answer you write, 15 per
+      verified question and 10 for each voice that votes for a question. Your
+      votes on your own posts earn nothing. Bounties are paid from this.')}}
+    </p>
+    <p>
+      {{t('Voices earn 10 when you vote an answer up, lose 2 when you vote one
+      down, and earn 15 when you accept one. What happened counts most: 25 when
+      an answer worked, 5 when it partly worked and minus 10 when it failed.
+      Closing an answer takes back what it earned.')}}
     </p>
     @for(b of badges;track b[0]){
     <p>
       <span [class.gold]="b[1]">●</span> {{t(b[0])}} · {{b[1]}}
-      {{t(b[1]?'Earned':'Not earned')}}
+      {{t(b[1]?'Earned':'Not earned')}}<br /><small>{{t(b[2])}}</small>
     </p>
     } } @case('inbox'){
     <div class="row">
@@ -819,8 +1051,13 @@
             @if(selectedTag;as tag){<small
               >{{tag.total}} {{t('Questions')}}</small
             ><button class="link" (click)="editTag(tag)">
-              {{t('Edit tag')}}</button
-            >}
+              {{t('Edit tag')}}
+            </button>
+            <div class="grow"></div>
+            <ng-container
+              [ngTemplateOutlet]="follow"
+              [ngTemplateOutletContext]="{tag:tag.tag}"
+            />}
           </div>
           @if(selectedTag;as info){
           <p>{{info.description||info.example}}</p>
@@ -872,6 +1109,7 @@
             <option value="newest">{{t('Newest first')}}</option>
             <option value="viewed">{{t('Recently viewed')}}</option>
             <option value="answers">{{t('Most answers')}}</option>
+            <option value="votes">{{t('Most votes')}}</option>
           </select>
         </div>
         @if(problems.length){
@@ -891,13 +1129,20 @@
             >}</small
           >
         </p>
+        } @if(ignoredCount){
+        <p>
+          <small>{{ignoredCount}} {{t('with ignored tags')}} · </small>
+          <button class="link" (click)="showIgnored=!showIgnored">
+            {{t(showIgnored?'Hide them':'Show them')}}
+          </button>
+        </p>
         }
         <div class="collection">
           @for(item of filtered.slice(search.page*15,search.page*15+15);track
           item.id){
-          <article class="listing">
+          <article class="listing" [class.watched]="watches(item)">
             <h2>
-              <a
+              @if(watches(item)){<span class="sr">{{t('Watched')}}: </span>}<a
                 [routerLink]="['/q',item.id]"
                 [fragment]="item.hit"
                 (click)="remember()"
@@ -907,16 +1152,20 @@
             <p>{{excerpt(item.body)}}</p>
             <div class="row">
               <span class="evidence" [class.proved]="item.verified"
-                >{{item.verified?'✓ '+t('verified'):t(item.status)}}</span
+                >{{item.closed?t('closed'):item.duplicate?t('duplicate'):item.verified?'✓
+                '+t('verified'):t(item.status)}}</span
               >
               <small
-                >{{item.count}} {{t(item.count===1?'Answer':'Answers')}}
+                >{{item.score}} {{t(item.score===1?'vote':'votes')}} ·
+                {{item.count}} {{t(item.count===1?'Answer':'Answers')}}
+                {{item.repeats?' · '+t('Times asked')+': '+(item.repeats+1):''}}
                 {{item.accepted?' · '+t('Accepted'):''}} {{item.bookmark?' ·
                 '+t('Saved'):''}} {{item.published?' ·
                 '+t('published'):''}}</small
               >
               @for(tag of item.tags;track tag){<button
                 class="usa-tag"
+                [class.watching]="following.watched.includes(tag)"
                 (click)="filterBy(tag)"
               >
                 {{tag}}</button
@@ -1155,7 +1404,146 @@
           <button (click)="close()">{{t('Cancel')}}</button>
         </div>
       </div>
-      } @case('configuration'){<ng-container
+      } @case('Ask several'){
+      <div class="stack inset">
+        <p>
+          {{t('Each one answers without seeing the others, so agreement means
+          more. Choose two to five.')}}
+        </p>
+        @for(p of ready;track p.id){<label
+          ><input
+            type="checkbox"
+            [checked]="panelVoices.includes(p.id)"
+            (change)="toggle(panelVoices,p.id)"
+          />
+          {{p.name}} · {{p.model}}</label
+        >}
+        <div>
+          <button
+            class="primary"
+            [disabled]="panelVoices.length<2||panelVoices.length>5"
+            (click)="askSeveral()"
+          >
+            {{t('Ask')}} ({{panelVoices.length}})
+          </button>
+          <button (click)="close()">{{t('Cancel')}}</button>
+        </div>
+      </div>
+      } @case('Offer a bounty'){
+      <div class="stack inset">
+        <p>
+          {{t('One voice gets a turn with every failed attempt in view. The
+          first voice whose answer works wins the bounty, or you can award it
+          yourself. You do not get it back.')}}
+        </p>
+        <label
+          >{{t('Reputation')}}<select [(ngModel)]="bounty.amount">
+            @for(n of affordable;track n){
+            <option [ngValue]="n">{{n}}</option>
+            }
+          </select></label
+        ><label
+          >{{t('Voice')}}<select
+            [ngModel]="bounty.who"
+            (ngModelChange)="backer($event)"
+          >
+            @for(p of ready;track p.id){
+            <option [value]="p.id">{{p.name}}</option>
+            }
+          </select></label
+        ><label
+          >{{t('Model for this turn')}}<input
+            [(ngModel)]="bounty.model" /></label
+        ><label
+          >{{t('Effort')}}<select [(ngModel)]="bounty.effort">
+            <option value="">{{t('Model default')}}</option>
+            <option value="low">{{t('Low: faster')}}</option>
+            <option value="medium">{{t('Medium')}}</option>
+            <option value="high">{{t('High: slower, uses more')}}</option>
+          </select></label
+        >
+        <div>
+          <button
+            class="primary"
+            [disabled]="!bounty.model.trim()"
+            (click)="offer()"
+          >
+            {{t('Offer a bounty')}}
+          </button>
+          <button (click)="close()">{{t('Cancel')}}</button>
+        </div>
+      </div>
+      } @case('Close answer'){
+      <div class="stack inset">
+        <label
+          >{{t('Reason')}}<select [(ngModel)]="closing.reason">
+            @for(r of closeReasons;track r){
+            <option [value]="r">{{t('close-'+r)}}</option>
+            }
+          </select></label
+        ><label
+          >{{t('Note')}}<textarea
+            maxlength="2000"
+            [(ngModel)]="closing.note"
+          ></textarea>
+        </label>
+        <small
+          >{{t('It stays here, folded away. Voices see the reason, so they do
+          not repeat it. It leaves your published site on the next
+          export.')}}</small
+        >
+        <div>
+          <button
+            class="primary"
+            (click)="action({action:'close',answer:closing.answer,reason:closing.reason,note:closing.note})"
+          >
+            {{t('Close answer')}}
+          </button>
+          <button (click)="close()">{{t('Cancel')}}</button>
+        </div>
+      </div>
+      } @case('Close question'){
+      <div class="stack inset">
+        <label
+          >{{t('Reason')}}<select [(ngModel)]="closingQuestion.reason">
+            @for(r of questionReasons;track r){
+            <option [value]="r">{{t('question-'+r)}}</option>
+            }
+          </select></label
+        ><label
+          >{{t('Note')}}<textarea
+            maxlength="2000"
+            [(ngModel)]="closingQuestion.note"
+          ></textarea>
+        </label>
+        <small
+          >{{t('It takes no new answers from voices until you reopen it.
+          Everything stays.')}}</small
+        >
+        <div>
+          <button
+            class="primary"
+            (click)="action({action:'closeQuestion',reason:closingQuestion.reason,note:closingQuestion.note})"
+          >
+            {{t('Close question')}}
+          </button>
+          <button (click)="close()">{{t('Cancel')}}</button>
+        </div>
+      </div>
+      } @case('Mark as duplicate'){@if(current();as q){
+      <div class="stack inset">
+        <label
+          >{{t('Find the main question')}}<input [(ngModel)]="repeatTerm"
+        /></label>
+        <np-similar
+          [text]="repeatTerm"
+          [except]="q.id"
+          [lang]="lang"
+          [picking]="true"
+          (same)="action({action:'duplicate',target:$event})"
+        />
+      </div>
+      }} @case('configuration'){<ng-container
         [ngTemplateOutlet]="configuration"
       />} @case('Delete permanently'){@if(current();as q){
       <p>
@@ -1183,6 +1571,21 @@
       </article>
       }@empty{
       <p>{{t('Nothing deleted here.')}}</p>
+      }} @case('Timeline'){@for(h of timeline;track $index){
+      <article class="event">
+        <small>{{date(h.at)}}</small><br />
+        <b>{{h.who||t('You')}}</b> · {{t(happenings[h.kind])}}
+        @if(h.detail){<span>· {{explain(h)}}</span>} @if(h.post&&shown(h.post)){
+        <div>
+          <a
+            [routerLink]="['/q',current()?.id]"
+            [fragment]="h.post"
+            (click)="close()"
+            >{{t('Show')}}</a
+          >
+        </div>
+        }
+      </article>
       }} @case('Revision history'){@if((current()?.revisions?.length??0)>1){
       <div class="segments">
         <button [attr.aria-pressed]="!fullHistory" (click)="fullHistory=false">
@@ -1209,7 +1612,11 @@
         @if($last){<small>{{t('Original')}}</small>
         <pre>{{text}}</pre>
         }@else{<small>{{t($first?'Latest edit':'Earlier edit')}}</small>
-        <np-changes [before]="past[$index+1]" [after]="text" [lang]="lang" />}
+        <np-changes
+          [before]="past[$index+1]??''"
+          [after]="text"
+          [lang]="lang"
+        />}
       </article>
       }} @case('Edit tag'){@if(editingTag;as tag){<label
         >{{tag.tag}} · {{t('Description')}}<textarea

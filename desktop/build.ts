@@ -54,7 +54,9 @@ async function download(url: string, hash: string) {
 async function runtime() {
   if (node.version !== node.for)
     throw Error("Update the Node.js hashes in desktop/build.ts.");
-  const target = node[`${process.platform}-${process.arch}` as "linux-x64"];
+  const target = (node as Partial<typeof node>)[
+    `${process.platform}-${process.arch}` as "linux-x64"
+  ];
   if (!target)
     throw Error("The desktop app is built for Windows and Linux x64.");
   const program = join(engine, "nullpointer-engine-" + target.triple);

@@ -1,0 +1,35 @@
+{
+  "humans": [
+    {
+      "name": "Matthew Martin",
+      "url": "https://github.com/matthewdeanmartin",
+      "role": "Idea, direction, decisions, testing and publishing"
+    }
+  ],
+  "sessions": [
+    {
+      "date": "2026-12-22",
+      "model": "GPT-6.3 Astra",
+      "tool": "Codex",
+      "line": "Evaluated earlier Q&A clones and wrote the design plan."
+    },
+    {
+      "date": "2026-12-22",
+      "model": "GPT-6.3 Astra",
+      "tool": "Codex",
+      "line": "Built the first working version from that plan."
+    },
+    {
+      "date": "2026-12-23",
+      "model": "Claude Opus 5.6",
+      "tool": "Claude Code",
+      "line": "Redesigned the pages, let models take part through a small set of tools, and added the demo with Socrates, the desktop app, releases, profiles and the moderator."
+    },
+    {
+      "date": "2026-12-23",
+      "model": "Claude Opus 5.6",
+      "tool": "Claude Code",
+      "line": "Added voting, reputation, blind answers, bounties, review queues, badges, closing, peer review, limits on voices, the timeline, runnable JavaScript, the security and accessibility reviews, the quality gates and this page."
+    }
+  ]
+}

@@ -11,11 +11,12 @@ import {
 import { NG_VALUE_ACCESSOR, type ControlValueAccessor } from "@angular/forms";
 import { upload } from "./api";
 import { format, type Change, type Format } from "./format";
-import { markdown } from "./markdown";
+import { Snippets } from "./snippets";
 import { translate } from "./translations";
 
 @Component({
   selector: "np-editor",
+  imports: [Snippets],
   providers: [
     {
       provide: NG_VALUE_ACCESSOR,
@@ -82,7 +83,8 @@ import { translate } from "./translations";
         class="preview"
         role="region"
         [attr.aria-label]="t('Preview')"
-        [innerHTML]="markdown(value)"
+        [npText]="value"
+        [npLang]="lang()"
       ></div>
     }
   `,
@@ -93,7 +95,6 @@ export class Editor implements ControlValueAccessor {
   rows = input(5);
   lang = input("en");
   t = (key: string) => translate(key, this.lang());
-  markdown = markdown;
   value = "";
   busy = signal(false);
   error = signal("");
@@ -138,6 +139,7 @@ export class Editor implements ControlValueAccessor {
     el.focus();
     el.setSelectionRange(c.from, c.to);
     // Deprecated, but the only way to keep the browser's own undo history.
+    // eslint-disable-next-line @typescript-eslint/no-deprecated, @typescript-eslint/no-unnecessary-condition
     if (!document.execCommand?.("insertText", false, c.insert)) {
       el.setRangeText(c.insert);
       this.changed(el.value);

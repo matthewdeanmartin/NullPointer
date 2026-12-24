@@ -153,7 +153,7 @@ describe("delete and restore", () => {
   it("deletes one answer, clears its acceptance and ignores its evidence", async () => {
     const { s } = ctx;
     const q = add({ title: "Which?" }, "UNIQUEWORD");
-    const post = s.thread(q).posts[0].id;
+    const post = s.thread(q).posts[0]!.id;
     await send(`q/${q}/action`, { action: "accept", answer: post });
     await send(`q/${q}/action`, {
       ...{ action: "outcome", answer: post, result: "worked" },
@@ -175,15 +175,18 @@ describe("delete and restore", () => {
     const { s } = ctx;
     const [mine, shared, unsent] = [1, 2, 3].map(() => randomUUID());
     for (const id of [mine, shared, unsent])
-      s.run("INSERT INTO images(id,type,data) VALUES(?,'image/png',x'00')", id);
+      s.run(
+        "INSERT INTO images(id,type,data) VALUES(?,'image/png',x'00')",
+        id!,
+      );
     const image = (id: string) => `![x](/images/${id})`;
     const q = add(
-      { title: "Purge", body: image(mine) + image(shared) },
+      { title: "Purge", body: image(mine!) + image(shared!) },
       "PURGED_TEXT",
     );
-    const other = add({ title: "Other", body: image(shared) });
+    const other = add({ title: "Other", body: image(shared!) });
     s.tx(() => s.run("INSERT INTO links VALUES(?,?)", other, q));
-    s.tx(() => s.post(q, 1, "comment", "c", s.thread(q).posts[0].id));
+    s.tx(() => s.post(q, 1, "comment", "c", s.thread(q).posts[0]!.id));
     await send(`q/${q}/purge`, {}, 409);
     await send(`q/${q}/delete`, {});
     s.run(
@@ -211,13 +214,23 @@ describe("delete and restore", () => {
 describe("votes", () => {
   it("stores one vote per answer and rejects others", async () => {
     const q = add({ title: "Vote" }, "Yes");
-    const answer = ctx.s.thread(q).posts[0].id;
+    const answer = ctx.s.thread(q).posts[0]!.id;
     const vote = (value: number, status = 200) =>
       send(`q/${q}/action`, { action: "vote", answer, value }, status);
     expect((await vote(1)).posts[0].vote).toBe(1);
     expect((await vote(-1)).posts[0].vote).toBe(-1);
     expect((await vote(0)).posts[0].vote).toBe(0);
     await vote(5, 400);
+  });
+  it("lets the author vote on a question without earning from it", async () => {
+    const q = add({ title: "Vote" });
+    const before = (await send("account")).stats;
+    const voted = await send(`q/${q}/action`, {
+      ...{ action: "vote", answer: null, value: 1 },
+    });
+    expect(voted).toMatchObject({ vote: 1, score: 1, voters: [] });
+    expect((await send("account")).stats).toEqual(before);
+    expect((await send("archive")).items[0].score).toBe(1);
   });
 });
 it("warns about secrets but not about ordinary code", () => {
@@ -298,7 +311,7 @@ it("upgrades a version 3 profile", () => {
     );
     db.close();
     const s = store(old);
-    expect(s.list("", false)[0].title).toBe("Kept");
+    expect(s.list("", false)[0]!.title).toBe("Kept");
     s.db.close();
   } finally {
     rmSync(old, { recursive: true, force: true });

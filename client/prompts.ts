@@ -23,6 +23,8 @@ export const promptText: Record<PromptName, [string, string]> = {
     "Used when a voice checks your question instead of answering it.",
   ],
   judge: ["Judge rubric", "Used to compare anonymous answers."],
+  peer: ["Peer review rubric", "Used when voices grade each other's answers."],
+  closer: ["When to close", "Used when voices vote to close a question."],
 };
 @Component({
   selector: "np-prompts",

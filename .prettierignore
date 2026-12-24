@@ -1,0 +1,16 @@
+dist
+coverage
+test-results
+src-tauri
+.angular
+package-lock.json
+# Written by a tool, or by hand with its own line breaks.
+CHANGELOG.md
+README.md
+CONTRIBUTING.md
+legal_and_tos
+spec
+theme/layouts
+.github
+fixtures
+docs

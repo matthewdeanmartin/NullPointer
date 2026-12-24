@@ -84,7 +84,7 @@ async function run() {
   });
   say({ ready: true });
 }
-await run().catch((e) => {
+await run().catch((e: unknown) => {
   console.error(e);
   say({
     failed:

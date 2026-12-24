@@ -106,7 +106,7 @@ describe("reading public profiles", () => {
     const problem = (s: "github" | "stackoverflow", who: string) =>
       lookUp(s, who).then(
         () => "",
-        (e: Error) => e.message,
+        (e: unknown) => (e as Error).message,
       );
     expect(await problem("github", "nobody-here")).toBe("No such profile.");
     expect(await problem("github", "limited")).toContain("Try again");

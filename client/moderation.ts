@@ -57,8 +57,8 @@ export class SuggestedEdit {
   t = (key: string) => translate(key, this.lang());
   changes() {
     const { content } = this.suggestion();
-    const show = (value: unknown) =>
-      Array.isArray(value) ? value.join(", ") : String(value ?? "");
+    const show = (value: string | string[] = "") =>
+      Array.isArray(value) ? value.join(", ") : value;
     return fields
       .filter(([key]) => content[key] !== undefined)
       .map(([key, label]) => ({

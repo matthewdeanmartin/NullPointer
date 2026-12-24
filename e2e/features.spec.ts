@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import { accessible } from "./accessible.ts";
 
 async function ask(page: Page, title: string, body = "", tags = "") {
   await page.goto("/");
@@ -17,14 +17,6 @@ async function answer(page: Page, text: string) {
   await expect(
     page.locator("article.card").filter({ hasText: text }),
   ).toBeVisible();
-}
-async function accessible(page: Page) {
-  const { violations } = await new AxeBuilder({ page }).analyze();
-  expect(
-    violations
-      .filter((v) => ["serious", "critical"].includes(v.impact || ""))
-      .map((v) => [v.id, v.nodes.map((n) => n.html)]),
-  ).toEqual([]);
 }
 test("a repeated question is found while typing and the draft is recoverable", async ({
   page,
@@ -118,10 +110,10 @@ test("votes and evidence order answers without renumbering them", async ({
   const cards = page.locator("article.card");
   const press = (text: string, name: string) =>
     cards.filter({ hasText: text }).getByRole("button", { name, exact: true });
-  await press("Third idea", "Helped").click();
+  await press("Third idea", "Vote up").click();
   await expect(cards.first()).toContainText("Third idea");
   await expect(cards.first()).toContainText("#3");
-  await expect(press("Third idea", "Helped")).toHaveAttribute(
+  await expect(press("Third idea", "Vote up")).toHaveAttribute(
     "aria-pressed",
     "true",
   );
@@ -167,11 +159,147 @@ test("merge tags, then search with filters", async ({ page }) => {
   await expect(page.getByText("Not a search filter:")).toBeVisible();
   await accessible(page);
 });
+test("run a js block, and stop one that never ends", async ({ page }) => {
+  const left: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().includes("example.com")) left.push(r.url());
+  });
+  await ask(
+    page,
+    "What does this print?",
+    [
+      "```js\nconsole.log([3, 1, 2].sort(), new Map([['a', { b: 1 }]]));\nawait new Promise((r) => setTimeout(r, 20));\nsetTimeout(() => console.log('later'), 20);\n```",
+      "```js\nwhile (true) {}\n```",
+      "```js\nfor (const f of [() => fetch('https://example.com/'), () => fetch('/api/session'), () => importScripts('https://example.com/x.js'), () => indexedDB.open('x')]) {\n  try { await f(); console.log('ESCAPED'); } catch { console.log('blocked'); }\n}\ntry { document.title } catch (e) { throw e }\n```",
+      "```js\nwhile (true) console.log('spam');\n```",
+      "```python\nprint(1)\n```",
+    ].join("\n\n"),
+  );
+  await post(page);
+  const article = page.locator("article").first();
+  const blocks = article.locator(".runner");
+  await expect(blocks).toHaveCount(4);
+  const output = article.locator("pre.output");
+  await blocks.nth(0).getByRole("button", { name: "Run" }).click();
+  await expect(output).toHaveText(
+    '[ 1, 2, 3 ] Map { "a" => { b: 1 } }\nlater\n',
+  );
+  await expect(blocks.nth(0)).toContainText("Finished");
+  await blocks.nth(1).getByRole("button", { name: "Run" }).click();
+  await expect(blocks.nth(1)).toContainText("Running…");
+  // The page still answers while the loop spins.
+  await page.getByRole("button", { name: "Bookmark" }).click();
+  await expect(page.getByRole("button", { name: "Bookmark" })).toHaveAttribute(
+    ...(["aria-pressed", "true"] as const),
+  );
+  await blocks.nth(1).getByRole("button", { name: "Stop" }).click();
+  await expect(blocks.nth(1)).toContainText("Stopped");
+  await expect(page.locator("iframe")).toHaveCount(0);
+  await blocks.nth(2).getByRole("button", { name: "Run" }).click();
+  await expect(blocks.nth(2)).toContainText("Finished");
+  await expect(output.nth(2)).not.toContainText("ESCAPED");
+  await expect(output.nth(2)).toContainText("blocked");
+  await expect(output.nth(2)).toContainText("document is not defined");
+  await expect(output.nth(2)).toContainText("without a page or Node.js");
+  await blocks.nth(3).getByRole("button", { name: "Run" }).click();
+  await expect(blocks.nth(3)).toContainText("printed too much");
+  await accessible(page);
+  expect(left).toEqual([]);
+});
+test("moving between pages is announced, and fits a narrow screen", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(page.locator("h1")).toBeVisible();
+  for (const [name, title] of [
+    ["Tags", "Tags"],
+    ["Review", "Review"],
+    ["Profile", "Your profile"],
+    [/^Inbox/, "Inbox"],
+    ["Settings", "Settings"],
+  ] as const) {
+    await page.getByRole("link", { name, exact: true }).first().click();
+    await expect(page.locator("h1")).toBeFocused();
+    await expect(page.locator("h1")).toHaveText(title);
+    await expect(page).toHaveTitle(title + " · NullPointer");
+  }
+  await page.setViewportSize({ width: 320, height: 700 });
+  for (const path of ["", "tags", "review", "users", "help", "settings"]) {
+    await page.goto("/" + path);
+    await expect(page.locator("h1")).toBeVisible();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBe(320);
+  }
+});
+test("high contrast still shows what is selected", async ({ page }) => {
+  await page.emulateMedia({ forcedColors: "active" });
+  await page.goto("/tags");
+  const border = (name: string) =>
+    page
+      .getByRole("link", { name, exact: true })
+      .evaluate((a) => getComputedStyle(a).borderBottomColor);
+  expect(await border("Tags")).not.toBe(await border("Help"));
+  const fill = (name: string) =>
+    page
+      .getByRole("button", { name, exact: true })
+      .evaluate((b) => getComputedStyle(b).backgroundColor);
+  expect(await fill("Popular")).not.toBe(await fill("New"));
+});
+test("watch and ignore tags, and see the timeline", async ({ page }) => {
+  await ask(page, "How do I center a div?", "", "css-watch");
+  await post(page);
+  await ask(page, "Why is my loop slow in COBOL?", "", "cobol-skip");
+  await post(page);
+  await page.getByRole("button", { name: "Ask Practice" }).click();
+  const comment = page.locator(".comments .event").first();
+  const read = comment.getByRole("button", { name: /^Vote up/ });
+  await read.click();
+  await expect(read).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Timeline" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.locator("article")).toHaveCount(2);
+  await expect(dialog.locator("article").first()).toContainText(
+    "Practice · Commented",
+  );
+  await accessible(page);
+  await page.keyboard.press("Escape");
+  await page.goto("/tags");
+  await page.getByRole("button", { name: "Watch css-watch" }).click();
+  await page.getByRole("button", { name: "Ignore cobol-skip" }).click();
+  await expect(
+    page.getByRole("button", { name: "Ignore cobol-skip" }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await accessible(page);
+  await page.goto("/");
+  const list = page.locator(".listing");
+  await expect(list.filter({ hasText: "center a div" })).toHaveClass(/watched/);
+  await expect(list.filter({ hasText: "COBOL" })).toHaveCount(0);
+  await accessible(page);
+  await page.getByRole("button", { name: "Show them" }).click();
+  await expect(list.filter({ hasText: "COBOL" })).toHaveCount(1);
+  await page.getByRole("button", { name: "Hide them" }).click();
+  await page.getByLabel("Filter").selectOption("watched");
+  await expect(list).toHaveCount(1);
+  // A search still finds what is ignored.
+  await page.getByRole("searchbox").fill("COBOL");
+  await page.getByRole("searchbox").press("Enter");
+  await page.getByLabel("Filter").selectOption("all");
+  await expect(list.filter({ hasText: "COBOL" })).toHaveCount(1);
+});
 test("delete permanently", async ({ page }) => {
   await ask(page, "Regrettable question");
   await post(page);
   const url = page.url();
   await page.getByRole("button", { name: "Delete", exact: true }).click();
+  // Still there to read, but nothing in it can be used.
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    "Regrettable question",
+  );
+  for (const name of ["Edit", "Post answer", "Vote up"])
+    await expect(
+      page.getByRole("button", { name, exact: true }).first(),
+    ).toBeDisabled();
   await accessible(page);
   await page.getByRole("button", { name: "Delete permanently" }).click();
   await page
@@ -264,7 +392,16 @@ test("a moderator asks, then suggests an edit that the author finishes", async (
   await post(page);
   await expect(card).toHaveCount(0);
   await expect(page.locator("article").first()).toContainText("40 s");
+  // Now it passes, so the moderator votes for it. The author can vote too.
   await page.getByRole("button", { name: "Check my question" }).click();
+  await expect(page.getByText(/voted up by\s+Practice/)).toBeVisible();
+  const votes = page.getByRole("group", { name: "Votes" }).first();
+  await expect(votes).toContainText("1");
+  await votes.getByRole("button", { name: "Vote up" }).click();
+  await expect(votes).toContainText("2");
+  await accessible(page);
+  await reply.fill("It runs every night.");
+  await reply.press("Control+Enter");
   await expect(card).toBeVisible();
   await card.getByRole("button", { name: "Reject" }).click();
   await expect(card).toHaveCount(0);

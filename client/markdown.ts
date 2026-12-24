@@ -45,17 +45,19 @@ const parser = new MarkdownIt({
 });
 parser.validateLink = (url) =>
   /^(https?:\/\/|#)/i.test(url) || local.test(url) || question.test(url);
-parser.renderer.rules["link_open"] = (tokens, i, opts, env, self) => {
-  tokens[i].attrSet("rel", "noopener noreferrer");
-  const href = String(tokens[i].attrGet("href") ?? "");
-  if (question.test(href)) tokens[i].attrSet("href", pageAddress(href));
+parser.renderer.rules["link_open"] = (tokens, i, opts, _, self) => {
+  const token = tokens[i]!;
+  token.attrSet("rel", "noopener noreferrer");
+  const href = String(token.attrGet("href") ?? "");
+  if (question.test(href)) token.attrSet("href", pageAddress(href));
   return self.renderToken(tokens, i, opts);
 };
 // Images saved in this notebook are shown. A remote one would tell its server
 // that you opened the page, so only its description appears.
 parser.renderer.rules["image"] = (tokens, i) => {
-  const src = String(tokens[i].attrGet("src") ?? "");
-  const alt = parser.utils.escapeHtml(tokens[i].content);
+  const token = tokens[i]!;
+  const src = String(token.attrGet("src") ?? "");
+  const alt = parser.utils.escapeHtml(token.content);
   return local.test(src) && imageSource(src)
     ? `<img src="${imageSource(src)}" alt="${alt}">`
     : `[${alt}]`;

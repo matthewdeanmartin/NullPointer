@@ -19,8 +19,8 @@ for (const n of [1000, 10000]) {
       (sum, file) => sum + Buffer.byteLength(file),
       0,
     ),
-    searchBytes: Buffer.byteLength(files["index.json"]),
-    homeBytes: Buffer.byteLength(files["index.html"]),
+    searchBytes: Buffer.byteLength(files["index.json"] ?? ""),
+    homeBytes: Buffer.byteLength(files["index.html"] ?? ""),
     nodePeakKiB: process.resourceUsage().maxRSS,
   });
 }

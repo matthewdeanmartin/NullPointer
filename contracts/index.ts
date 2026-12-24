@@ -1,5 +1,15 @@
 import { z } from "zod";
 import { person, type Person } from "./person.ts";
+import {
+  closingSettings,
+  limitSettings,
+  peerSettings,
+  type ClosingSettings,
+  type LimitSettings,
+  type PeerSettings,
+  type QuestionReason,
+  type Scores,
+} from "./review.ts";
 export const kinds = ["general", "debugging", "concept", "comparison"] as const;
 export const filters = [
   "all",
@@ -10,6 +20,7 @@ export const filters = [
   "bookmarked",
   "verified",
   "published",
+  "watched",
 ] as const;
 const label = z.string().trim().min(1).max(80);
 export const tagName = label.toLowerCase().regex(/^[\p{L}\p{N}.+#_-]+$/u);
@@ -63,14 +74,32 @@ export const promptNames = [
   "answer",
   "moderator",
   "judge",
+  "peer",
+  "closer",
 ] as const;
-/** A member answers. A moderator only helps the author improve the question. */
-export type Role = "member" | "moderator";
+/**
+ * A member answers. A moderator only helps the author improve the question.
+ * A grader scores what the author remembers of a solved one. A reviewer grades
+ * other voices' answers, and a closer votes on whether a question stays open.
+ */
+export type Role = "member" | "moderator" | "grader" | "reviewer" | "closer";
+/** Why an answer was closed, in the order the page offers them. */
+export const closeReasons = [
+  "wrong",
+  "offtopic",
+  "invented",
+  "unclear",
+  "opinion",
+  "duplicate",
+  "outdated",
+] as const;
+export type CloseReason = (typeof closeReasons)[number];
 export type PromptName = (typeof promptNames)[number];
 /** Must match between page and server. Raise it with each change to the API. */
-export const apiVersion = 7;
+export const apiVersion = 12;
 export const efforts = ["", "low", "medium", "high"] as const;
 const path = z.string().trim().max(1000);
+const names = z.array(tagName).max(500);
 export const settings = z.strictObject({
   autodetect: z.boolean().optional(),
   about: z.string().trim().max(4000).optional(),
@@ -78,11 +107,20 @@ export const settings = z.strictObject({
   moderation: z
     .strictObject({ voice: z.string().max(60), auto: z.boolean() })
     .optional(),
+  peer: peerSettings.optional(),
+  closing: closingSettings.optional(),
+  limits: limitSettings.optional(),
+  /** Tags to point out in the list, and tags to leave out of it. */
+  following: z.strictObject({ watched: names, ignored: names }).optional(),
   paths: z.strictObject({ claude: path, codex: path }).partial().optional(),
   prompts: z
     .partialRecord(z.enum(promptNames), z.string().trim().max(6000))
     .optional(),
 });
+export interface Following {
+  watched: string[];
+  ignored: string[];
+}
 export interface Settings {
   autodetect: boolean;
   paths: Record<CliName, string>;
@@ -92,6 +130,10 @@ export interface Settings {
   person: Person;
   /** An empty voice means whichever one is active. */
   moderation: { voice: string; auto: boolean };
+  peer: PeerSettings;
+  closing: ClosingSettings;
+  limits: LimitSettings;
+  following: Following;
 }
 export const defaultModel = "openai/gpt-6-luna";
 /** First-party hosts. Other authors' models run on many hosts, so none is assumed. */
@@ -126,7 +168,20 @@ export const request = z.strictObject({
   model: z.string().trim().min(1).max(160),
   persona: profile.optional(),
   route: z.string().max(100),
-  role: z.enum(["member", "moderator"]).optional(),
+  role: z
+    .enum(["member", "moderator", "grader", "reviewer", "closer"])
+    .optional(),
+  /** It answers without seeing the other answers. */
+  blind: z.boolean().optional(),
+  /** What the author remembered, for a grader. */
+  attempt: z.string().optional(),
+  /** A model and effort for this turn only. */
+  boost: z
+    .strictObject({
+      model: z.string().trim().min(1).max(160),
+      effort: z.enum(efforts),
+    })
+    .optional(),
   candidates: z.array(id).min(2).max(5).optional(),
 });
 export type RequestSpec = z.infer<typeof request>;
@@ -190,9 +245,23 @@ export interface Summary extends Draft {
   verified: number;
   published: number;
   count: number;
+  /** The author's own vote. */
+  vote: number;
+  /** That vote and one from each voice whose check it passed. */
+  score: number;
   created: string;
   viewed: string | null;
   deleted: string | null;
+  /** The main question, when this one repeats it. */
+  duplicate: string | null;
+  /** How many other questions repeat this one. */
+  repeats: number;
+  closed: QuestionReason | null;
+  closed_note: string;
+  /** The author decided, so voices cannot change it. */
+  closed_final: number;
+  /** Voices closed it and then voted to open it again. */
+  redeemed: number;
   hit?: string;
 }
 export interface Post {
@@ -207,8 +276,11 @@ export interface Post {
   /** The voice that wrote it. Empty for the author. */
   bot: string | null;
   history: string[];
+  /** On a comment, 1 means the author has read it. */
   vote: number;
   deleted: string | null;
+  closed: CloseReason | null;
+  closed_note: string;
 }
 export interface Run extends RequestSpec {
   state: string;
@@ -226,7 +298,11 @@ export interface Suggestion {
   created: string;
 }
 export interface Thread extends Summary {
+  /** Voices reached a limit here and wait for the author. */
+  stopped?: boolean;
   suggestions: Suggestion[];
+  /** Voices that voted for the question. */
+  voters: string[];
   /** The last rejected suggestion that would still fit, so it can be undone. */
   rejected?: string;
   posts: Post[];
@@ -240,5 +316,27 @@ export interface Thread extends Summary {
     created: string;
   }[];
   links: { id: string; title: string }[];
+  /** The main question, unless it is deleted. */
+  main?: { id: string; title: string };
+  /** On the current version only. No reason is a vote to keep it open. */
+  closeVotes: { author: string; reason: QuestionReason | null; why: string }[];
+  /** Grades from other voices for each answer as it is now. */
+  peers: {
+    answer: string;
+    author: string;
+    vote: number;
+    scores: Scores;
+    why: string;
+  }[];
+  /** Newest first. One without an answer is still open. */
+  bounties: { amount: number; answer: string | null; created: string }[];
+  /** Newest first. No author means the asker scored it. */
+  recalls: {
+    attempt: string;
+    author: string | null;
+    score: number;
+    feedback: string;
+    created: string;
+  }[];
   publication?: { slug: string; base: string; copy: Copy | null };
 }

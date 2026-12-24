@@ -22,6 +22,17 @@ const SCHEME: &str = "nullpointer";
 const POLICY: &str = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; \
      object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
 
+/// For the page that runs snippets, and only that one. Same as in server/api.ts.
+const SNIPPET_POLICY: &str = "sandbox allow-scripts; default-src 'none'; \
+     script-src 'unsafe-inline' 'unsafe-eval' blob:; worker-src blob:; frame-ancestors 'self'";
+
+fn policy(path: &str) -> &'static str {
+    if path == "/sandbox.html" {
+        SNIPPET_POLICY
+    } else {
+        POLICY
+    }
+}
 fn home() -> Url {
     Url::parse("nullpointer://localhost/").expect("a constant address")
 }
@@ -156,7 +167,12 @@ fn answer(app: &AppHandle, engine: &Arc<Engine>, request: Request<Vec<u8>>) -> R
         .get(path.trim_start_matches('/').to_owned())
         .filter(|_| path != "/")
     {
-        return page(StatusCode::OK, &asset.mime_type, asset.bytes);
+        let mut response = page(StatusCode::OK, &asset.mime_type, asset.bytes);
+        response.headers_mut().insert(
+            header::CONTENT_SECURITY_POLICY,
+            header::HeaderValue::from_static(policy(path)),
+        );
+        return response;
     }
     // Every other address is a page of the app, which reads it in the browser.
     if let Err(reason) = engine.wait() {
@@ -223,6 +239,13 @@ mod tests {
             "data:text/html,x",
         ] {
             assert!(!ours(other), "{other}");
+        }
+    }
+    #[test]
+    fn only_the_snippet_page_may_run_inline_code() {
+        assert!(policy("/sandbox.html").starts_with("sandbox allow-scripts;"));
+        for path in ["/", "/index.html", "/sandbox.html/", "/q/sandbox.html"] {
+            assert!(!policy(path).contains("unsafe-eval"), "{path}");
         }
     }
     #[test]

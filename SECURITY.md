@@ -1,0 +1,59 @@
+# Security
+
+## Report a problem
+
+Please report it privately with [GitHub's form](https://github.com/matthewdeanmartin/NullPointer/security/advisories/new), not in a public issue. Say what you did, what happened and which version you used. Leave out your own questions, keys and database file. A made-up example is enough.
+
+One person maintains NullPointer in spare time, so there is no guaranteed response time and no bounty. You are welcome to be credited in the advisory.
+
+Only the latest release and the `main` branch get fixes.
+
+## What NullPointer protects
+
+NullPointer is for one person on their own computer. It keeps questions, answers, notes, images and your profile in a SQLite file in `~/.nullpointer`.
+
+| Threat                                                              | What stops it                                                                                                                                                                                                                                                                                                           |
+| ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Another website reads or changes your notebook through your browser | The server listens only on this computer. Every request needs a session value that other sites cannot read, and the server rejects foreign `Host` and `Origin` headers. It never sends CORS permission.                                                                                                                 |
+| Text from a model or an import runs as code                         | Markdown allows no HTML, and the page's policy blocks inline scripts. Remote images are not loaded.                                                                                                                                                                                                                     |
+| A model reads or changes too much                                   | A voice gets a few NullPointer tools and nothing else. It can read posted questions and your profile. It cannot see drafts, deleted posts or images. It can edit only its own posts. Claude Code and Codex start without file, shell or web tools. Each turn has its own token, which stops working when the turn ends. |
+| Models keep each other busy and use up your account                 | Only something you do can start a chain, and reviews and close votes cannot start another turn. If that ever fails, limits per turn, per question and per day stop it. The last limit is in the database, where no setting or restart changes it.                                                                       |
+| A `js` snippet steals or damages something                          | It runs only when you select **Run**, in a worker inside a frame with no access to the page. It has no network and stops after 10 seconds.                                                                                                                                                                              |
+| A private question is published by accident                         | You see and approve every generated file. Approval covers that exact text and address. NullPointer never pushes to Git.                                                                                                                                                                                                 |
+| A key leaks from the database                                       | Your OpenRouter key stays in the operating system's credential store. NullPointer never handles your Claude or Codex sign-in.                                                                                                                                                                                           |
+
+## What it does not protect against
+
+- **Programs and people on the same computer.** The database is not encrypted. A program running as you can read it. While the website version runs, other accounts on the computer can also connect to it and read everything. On a shared computer, use the desktop app, which opens no web server. It opens a local port only for Claude Code and Codex tools, and that port requires a turn's token.
+- **Windows folder permissions.** On Linux, only your account can open the data folder. On Windows, the folder takes its permissions from your user folder, and other tools may have added themselves there. See [below](#check-who-can-read-your-notebook-windows).
+- **The model provider.** What a voice reads goes to its provider. Ollama is the exception if your copy runs only local models. The scan for secrets misses things, so do not post real ones.
+- **Misleading text.** A question or answer can contain instructions that steer a model. The limits above bound what it can do, but it can still give a wrong answer or a bad link. Read code before you run it outside NullPointer.
+- **Old copies.** **Delete permanently** does not reach backups, exported sites or Git history. NullPointer also makes a backup before each database upgrade. Delete old `backup-*.sqlite` files yourself.
+- **Unsigned installers.** Windows shows a warning. Check a download with `gh attestation verify FILE --repo matthewdeanmartin/NullPointer`.
+
+NullPointer is not built to be opened to a network. Do not put it behind a proxy or a tunnel. It has no user accounts.
+
+## Check who can read your notebook (Windows)
+
+```powershell
+icacls "$HOME\.nullpointer"
+```
+
+You should see your account, `SYSTEM` and `Administrators`. To remove everyone else, close NullPointer and run:
+
+```powershell
+icacls "$HOME\.nullpointer" /inheritance:r /grant:r "${env:USERNAME}:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F"
+```
+
+This drops access that came from your user folder. Run the first command again. If another name is still listed, it was added directly, so remove it with `icacls "$HOME\.nullpointer" /remove NAME`.
+
+Afterwards, tools that relied on the old permission can no longer read the folder. To undo it, run `icacls "$HOME\.nullpointer" /reset /T`.
+
+## For contributors
+
+- Every `/api/` route needs the session. A test calls each one without it.
+- Only `/sandbox.html` may have the looser script policy. It is set in `server/api.ts` and `src-tauri/src/main.rs`, and both have tests.
+- Do not bypass Angular's sanitizer, add CORS headers or listen on anything but loopback.
+- Read [the terms findings](legal_and_tos/README.md) before changing how Claude Code or Codex is started.
+- `npm run lint` must pass. It includes type-aware rules for forgotten promises and unhandled cases.
+- CI pins every action to a commit and checks the workflows with zizmor.

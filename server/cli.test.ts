@@ -49,7 +49,7 @@ it("upgrades an existing profile without losing users or the active choice", () 
       { model: "openai/gpt-6-luna", route: "openai" },
     );
     // Someone already used the name, so the built-in entry takes another.
-    expect(s.one("SELECT name FROM profiles WHERE id='claude'").name).toBe(
+    expect(s.one("SELECT name FROM profiles WHERE id='claude'")!.name).toBe(
       "Claude (installed app)",
     );
     expect(s.all("PRAGMA foreign_key_check")).toEqual([]);

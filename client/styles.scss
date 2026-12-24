@@ -369,6 +369,9 @@ fieldset {
   padding: 0;
   margin: 12px 0;
 }
+fieldset.bare {
+  margin: 0;
+}
 section {
   border-top: 4px solid var(--surface);
   padding: 14px 0 6px;
@@ -431,6 +434,57 @@ aside section:last-child {
 .segments button[aria-pressed="true"] {
   color: var(--on-action);
   background: var(--action);
+}
+.votes {
+  gap: 6px;
+}
+.votes button {
+  padding: 4px 9px;
+}
+.votes button[aria-pressed="true"] {
+  color: var(--on-action);
+  background: var(--action);
+}
+.listing.watched {
+  border-left: 4px solid var(--action);
+  padding-left: 12px;
+}
+.usa-tag.watching {
+  font-weight: 700;
+}
+button.read {
+  padding: 4px 9px;
+}
+button.read[aria-pressed="true"] {
+  color: var(--on-action);
+  background: var(--action);
+}
+.runner {
+  margin: 6px 0 12px;
+}
+.runner button {
+  padding: 4px 12px;
+}
+pre.output {
+  max-height: 320px;
+  overflow: auto;
+  border-left: 4px solid var(--line);
+}
+pre.output .warn {
+  color: light-dark(#7a4b00, #ffcf70);
+}
+pre.output .error {
+  color: light-dark(#a3140f, #ffa8a0);
+}
+pre.output .hint {
+  font-style: italic;
+}
+.pill.bounty {
+  color: #fff;
+  background: #0b5cad;
+}
+details > summary {
+  cursor: pointer;
 }
 .tiles {
   display: grid;
@@ -906,4 +960,25 @@ dialog > .row {
   .row label.grow {
     flex-basis: 100%;
   }
+}
+
+// Windows high contrast replaces our colours, so state needs a shape instead.
+@media (forced-colors: active) {
+  .primary-nav a:not([aria-current]) {
+    border-color: Canvas;
+  }
+  button[aria-pressed="true"] {
+    forced-color-adjust: none;
+    color: HighlightText;
+    background: Highlight;
+    border-color: Highlight;
+  }
+  .pill,
+  .usa-tag {
+    border: 1px solid;
+  }
+}
+// Focus lands here after a move between pages. It is not a control.
+h1[tabindex="-1"]:focus-visible {
+  outline: none;
 }
