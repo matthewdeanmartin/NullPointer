@@ -1,3 +1,7 @@
+import { createHash } from "node:crypto";
+import { z } from "zod";
+import { imageTypes } from "../contracts/index.ts";
+import type { PortraitSource } from "../contracts/roles.ts";
 import {
   account,
   type GitHub,
@@ -137,4 +141,40 @@ export async function lookUp(source: Source, who: string) {
   return source === "github"
     ? { github: await github(name) }
     : { stackoverflow: await stackoverflow(name) };
+}
+/** Copies one public picture, so nobody is asked again when a page opens. */
+export async function picture(source: PortraitSource, who: string) {
+  let url: URL;
+  if (source === "github") {
+    const name = account("github", who);
+    if (!name)
+      throw new LookupError("Enter a GitHub username or profile address.");
+    const user = await read("https://api.github.com/users/" + name);
+    url = new URL(cut(user.avatar_url, 500), "https://github.com");
+    if (url.origin !== "https://avatars.githubusercontent.com")
+      throw new LookupError("There is no picture there.");
+    url.searchParams.set("s", "256");
+  } else {
+    const email = z.email().safeParse(who.trim().toLowerCase()).data;
+    if (!email) throw new LookupError("Enter an email address.");
+    // Gravatar gets this hash and never the address. The address is not kept.
+    const hash = createHash("sha256").update(email).digest("hex");
+    url = new URL(`https://www.gravatar.com/avatar/${hash}?s=256&d=404&r=g`);
+  }
+  const response = await fetch(url, {
+    redirect: "error",
+    signal: AbortSignal.timeout(15_000),
+    headers: { "user-agent": "nullpointer" },
+  }).catch(() => {
+    throw new LookupError("Could not reach the site. Check your connection.");
+  });
+  const type = imageTypes.find(
+    (t) => response.headers.get("content-type")?.split(";")[0] === t,
+  );
+  if (!response.ok || !type)
+    throw new LookupError("There is no picture there.");
+  const data = Buffer.from(await response.arrayBuffer());
+  if (data.length > 2 * 1024 * 1024)
+    throw new LookupError("There is no picture there.");
+  return { type, data };
 }

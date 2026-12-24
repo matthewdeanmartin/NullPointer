@@ -123,8 +123,30 @@ describe("asking several", () => {
   it("starts all of them or none", async () => {
     const q = add({ title: "Which?" });
     await send(`q/${q}/panel`, { who: [pat, "ollama"] }, 400);
-    await send(`q/${q}/panel`, { who: [pat] }, 400);
+    await send(`q/${q}/panel`, { who: [] }, 400);
     expect(taken).toHaveLength(0);
+  });
+  it("lets the seventh wait for a place, and gives up its place if stopped", async () => {
+    const more = Array.from({ length: 6 }, () => randomUUID());
+    for (const [i, id] of more.entries())
+      ctx.s.run(
+        "INSERT INTO profiles VALUES(?,?,'claude','sonnet','','','')",
+        ...[id, "Extra " + i],
+      );
+    const q = add({ title: "Everyone?" });
+    let open = () => {};
+    const gate = new Promise<void>((done) => (open = done));
+    act = () => gate;
+    await send(`q/${q}/panel`, { who: [pat, sam, ...more] });
+    await vi.waitFor(() => expect(taken).toHaveLength(6));
+    const { runs } = ctx.s.thread(q);
+    expect(runs.filter((r) => r.state === "running")).toHaveLength(8);
+    const waiting = runs.find((r) => r.persona!.id === more[4])!;
+    await send("cancel", { key: waiting.key });
+    open();
+    await settle();
+    expect(taken.map((t) => t.who.id)).not.toContain(more[4]);
+    expect(taken.map((t) => t.who.id)).toContain(more[5]);
   });
   it("stays separate when a failed turn is tried again", async () => {
     const q = add({ title: "Which?" });
@@ -368,14 +390,23 @@ it("keeps voices, bookmarks, links and edits as the author sets them", async () 
     ...{ id: randomUUID(), name: "Kim", provider: "ollama", model: "small" },
     ...{ route: "", card: "Terse", effort: "" },
   };
-  const { active, profiles } = await send("profile", voice);
-  expect(active).toBe(voice.id);
+  const { answering, profiles } = await send("profile", {
+    ...{ ...voice, answers: true },
+  });
+  // Someone real answers now, so the simulator stops.
+  expect(answering).toEqual([voice.id]);
   expect(profiles).toContainEqual(voice);
   await send("profile", { ...voice, id: randomUUID() }, 409); // Same name.
   await send("profile", { ...voice, model: "" }, 400);
   await send("profile", { ...voice, provider: "practice" }, 400);
-  await send("active", { id: "claude" }, 409); // Not set up yet.
-  expect((await send("active", { id: pat })).active).toBe(pat);
+  await send("settings", { answering: ["claude"] }, 409); // Not set up yet.
+  await send("settings", { answering: [voice.id, pat, pat] });
+  expect((await send("account")).answering).toEqual([voice.id, pat]);
+  await send("profile", { ...voice, answers: false });
+  expect((await send("account")).answering).toEqual([pat]);
+  // A change to a voice says nothing about who answers.
+  await send("profile", { ...voice, card: "Kind" });
+  expect((await send("account")).answering).toEqual([pat]);
   expect((await doing(q, { action: "bookmark", value: true })).bookmark).toBe(
     1,
   );
@@ -395,9 +426,14 @@ it("keeps voices, bookmarks, links and edits as the author sets them", async () 
   expect((await send("q/" + q)).count).toBe(0);
   await send(`q/${q}/restore`, { post: theirs });
   expect((await send("q/" + q)).count).toBe(1);
-  const { read, inbox } = await send("inbox", { seq: 99 });
-  expect([read, inbox.length]).toEqual([99, 1]);
-  expect((await send("inbox", { seq: 1 })).read).toBe(99);
+  const [reply] = await send("inbox");
+  expect(reply).toMatchObject({ id: theirs, bot: pat, seen: 0 });
+  // A page that has not shown it yet cannot mark it.
+  const mark = async (how: object) => (await send("inbox", how))[0].seen;
+  expect(await mark({ upTo: 0 })).toBe(0);
+  expect(await mark({ posts: [theirs], seen: true })).toBe(1);
+  expect(await mark({ posts: [theirs], seen: false })).toBe(0);
+  expect(await mark({ upTo: reply.seq })).toBe(1);
 });
 it("backs up, rebuilds the search and shuts down on request", async () => {
   const q = add({ title: "Findable" });

@@ -1,7 +1,6 @@
 export const es: Record<string, string> = {
   "Post question": "Publicar pregunta",
   submitted: "Publicada",
-  "Active mode": "Modo activo",
   "Set up": "Configurar",
   Profile: "Perfil",
   badges: "insignias",
@@ -33,7 +32,6 @@ export const es: Record<string, string> = {
   Active: "Activo",
   Use: "Usar",
   "Add character": "Añadir personaje",
-  "Use practice mode": "Usar modo de práctica",
   Publishing: "Publicación",
   "One export includes the latest submitted version of every question, all answers and tags. Draft edits, comments, notes and model identities stay private.":
     "La exportación incluye la última versión enviada de cada pregunta, todas las respuestas y las etiquetas. Los borradores, comentarios, notas e identidades permanecen privados.",
@@ -55,7 +53,6 @@ export const es: Record<string, string> = {
   Decisive: "Decisión",
   "Verified solution": "Solución verificada",
   Earned: "Obtenida",
-  "Not earned": "Pendiente",
   "Mark all read": "Marcar todo como leído",
   "No model replies yet.": "Sin respuestas de modelos.",
   "Edit tag": "Editar etiqueta",
@@ -71,7 +68,6 @@ export const es: Record<string, string> = {
     "Describe sus conocimientos, tono y cómo pedir aclaraciones.",
   "The character card goes to the provider with every request.":
     "El proveedor recibe la ficha del personaje en cada solicitud.",
-  "Save & activate": "Guardar y activar",
   "Configure user": "Configurar usuario",
   Close: "Cerrar",
   Description: "Descripción",
@@ -593,8 +589,8 @@ export const es: Record<string, string> = {
     "El proveedor envió una respuesta vacía.",
   "The demo cannot do this. It works in the installed app.":
     "La demostración no puede hacerlo. Funciona en la aplicación instalada.",
-  "This is a demo. Socrates is a script that only asks questions, and nothing you type leaves this browser.":
-    "Esto es una demostración. Sócrates es un programa que solo hace preguntas, y nada de lo que escribes sale de este navegador.",
+  "This is a demo. The voices are short scripts, not AI models, and nothing you type leaves this browser.":
+    "Esto es una demostración. Las voces son programas cortos, no modelos de IA, y nada de lo que escribes sale de este navegador.",
   "Start over": "Empezar de nuevo",
   "Get NullPointer": "Obtener NullPointer",
   "In the installed app, this finds the copy on your computer and uses your own sign-in.":
@@ -662,7 +658,6 @@ export const es: Record<string, string> = {
   "Check each new question when I post it":
     "Revisar cada pregunta nueva al publicarla",
   Moderator: "Moderador",
-  "Whoever is active": "La voz activa",
   "A small, quick model is enough for this. Each check counts as one turn.":
     "Basta un modelo pequeño y rápido. Cada revisión cuenta como un turno.",
   "Check my question": "Revisar mi pregunta",
@@ -1173,8 +1168,83 @@ export const es: Record<string, string> = {
   Talk: "Charla",
   Moment: "Momento",
   "Wearing it": "Lo llevo puesto",
+  "About NullPointer": "Acerca de NullPointer",
+  Commit: "Commit",
+  "AI credits": "Créditos de IA",
+  "Colophon and picture credits": "Colofón y créditos de imágenes",
+  "MIT license": "Licencia MIT",
+  "An independent project, not affiliated with or endorsed by Anthropic, OpenAI, OpenRouter, Ollama or any question site.":
+    "Un proyecto independiente, sin relación con Anthropic, OpenAI, OpenRouter, Ollama ni ningún sitio de preguntas, y sin su respaldo.",
+  "Built from this commit": "Creado a partir de este commit",
+  "Built from this commit, with changes that are not in it":
+    "Creado a partir de este commit, con cambios que no están en él",
+  Unread: "Sin leer",
+  unread: "sin leer",
+  "Newest replies": "Respuestas más recientes",
+  "See all": "Ver todas",
+  "Mark as read": "Marcar como leída",
+  "Mark as unread": "Marcar como no leída",
+  "Chosen automatically": "Elegido automáticamente",
+  "Edit profile": "Editar perfil",
+  "Your picture": "Tu imagen",
+  "Upload a picture": "Subir una imagen",
+  "Use my GitHub picture": "Usar mi imagen de GitHub",
+  "Use a pattern": "Usar un patrón",
+  "Another pattern": "Otro patrón",
+  "Picture changed": "Imagen cambiada",
+  "Email for Gravatar": "Correo para Gravatar",
+  "Get it from Gravatar": "Traerla de Gravatar",
+  "Optional. This sends a scrambled form of the address (a SHA-256 hash) to gravatar.com once and keeps a copy of the picture here. The address is not saved. Voices never see your picture.":
+    "Opcional. Envía una vez a gravatar.com un hash SHA-256 de la dirección y guarda aquí una copia de la imagen. La dirección no se guarda. Las voces nunca ven tu imagen.",
+  "Could not use this picture. Try a PNG, JPEG or WebP.":
+    "No se pudo usar esta imagen. Prueba con PNG, JPEG o WebP.",
+  "There is no picture there.": "Ahí no hay ninguna imagen.",
+  "Enter an email address.": "Escribe una dirección de correo.",
+  "Nothing here yet. Say what you know and use, and voices can skip the basics.":
+    "Aún no hay nada. Di qué sabes y qué usas, y las voces podrán saltarse lo básico.",
+  "Your journey and posts": "Tu trayectoria y publicaciones",
+  Done: "Listo",
+  "Everyone ticked under Answers gets a turn when you choose Post and ask, without seeing the others. Each turn counts toward that voice's limits or cost.":
+    "Todas las voces marcadas en Respuestas reciben un turno cuando eliges Publicar y preguntar, sin ver a las demás. Cada turno cuenta para los límites o el coste de esa voz.",
+  Moderates: "Modera",
+  "Reviews answers": "Revisa respuestas",
+  "Choose the moderator automatically": "Elegir el moderador automáticamente",
+  "The moderator is chosen automatically: a voice that answers, and Claude or Codex only if there is no other.":
+    "El moderador se elige automáticamente: una voz que responde, y Claude o Codex solo si no hay otra.",
+  "Who gets asked": "A quién se pregunta",
+  "They answer at once, each without seeing the others.":
+    "Responden a la vez, cada una sin ver a las demás.",
+  "Change who answers": "Cambiar quién responde",
+  "No voice answers new questions yet.":
+    "Ninguna voz responde preguntas nuevas todavía.",
+  voices: "voces",
+  "Who does what": "Quién hace qué",
+  "Everyone here": "Todos los miembros",
+  Badges: "Insignias",
+  "None yet. Ask, answer and try things out.":
+    "Ninguna todavía. Pregunta, responde y prueba cosas.",
+  "Badges you can still earn": "Insignias que aún puedes ganar",
+  "How reputation works": "Cómo funciona la reputación",
+  "Answers my new questions": "Responde a mis preguntas nuevas",
+  "Save voice": "Guardar voz",
+  "Each one answers without seeing the others, so agreement means more. Choose two or more.":
+    "Cada una responde sin ver a las demás, así que coincidir significa más. Elige dos o más.",
+  "Answers your questions": "Responde a tus preguntas",
+  "Let several voices answer": "Deja que respondan varias voces",
+  "Tick everyone who should answer. Post and ask gives them all a turn, and a different voice can moderate.":
+    "Marca a todas las que deban responder. Publicar y preguntar les da un turno a todas, y otra voz puede moderar.",
+  "Show your picture": "Muestra tu imagen",
+  "Upload one on your profile, or copy it from GitHub or Gravatar.":
+    "Sube una en tu perfil o cópiala de GitHub o Gravatar.",
+  "Post it for yourself, or post it and ask your voices in one step.":
+    "Publícala para ti, o publícala y pregunta a tus voces en un solo paso.",
+  "The tray at the top counts them and shows the newest. Mark each one as read or unread.":
+    "La bandeja de arriba las cuenta y muestra las más recientes. Marca cada una como leída o no leída.",
 };
 const en: Record<string, string> = {
+  voices: "voices",
+  badges: "badges",
+  unread: "unread",
   now: "now",
   never: "never",
   watched: "Watched",

@@ -65,6 +65,7 @@ test("ask several at once, with the best record first", async ({ page }) => {
     const data = await (await route.fetch()).json();
     for (const p of data.profiles)
       if (["claude", "ollama"].includes(p.id)) p.model = "test";
+    data.answering = ["practice"];
     data.reputation = { claude: 5, ollama: 140 };
     data.tagged = { claude: { sql: 5 }, ollama: { sql: 140 } };
     await route.fulfill({ json: data });

@@ -62,7 +62,10 @@ test("the credits and colophon stand on their own", async ({ page }) => {
   await page.getByRole("link", { name: "AI credits" }).click();
   await expect(page.locator("h1")).toHaveText("AI credits");
   await expect(page.locator("ol li").first()).toContainText("Codex");
-  await expect(page.locator("main")).not.toContainText("{{");
+  await expect(page.locator("body")).not.toContainText("{{");
+  await expect(
+    page.getByRole("contentinfo").getByRole("link", { name: /^Commit/ }),
+  ).toHaveAttribute("href", /\/commit\/[0-9a-f]{10}$/);
   await accessible(page);
   await page.getByRole("link", { name: "Colophon" }).first().click();
   await expect(page.locator("h1")).toHaveText("Colophon");
@@ -104,10 +107,13 @@ test("the demo holds a conversation without leaving the browser", async ({
     site + "demo/#/q/sqlite-locked",
   );
   await page.locator("#title").fill("Why is my nightly export slow?");
-  await page.getByRole("button", { name: "Post and ask Socrates" }).click();
+  await page.getByRole("button", { name: "Post and ask 3 voices" }).click();
   await expect(
     page.getByText(/what number would be fast enough\?/),
   ).toBeVisible();
+  // Everyone who answers did, each with a face.
+  await expect(page.locator("article.card")).toContainText(["Tomas"]);
+  await expect(page.locator(".helper np-avatar > svg")).toHaveCount(3);
   const reply = page.getByLabel("Add a comment").first();
   await reply.fill("It spends an hour compressing. Ten minutes would do.");
   await reply.press("Control+Enter");
@@ -141,6 +147,12 @@ test("the demo opens a linked thread and explains what it cannot do", async ({
     await expect(page.locator("h1")).toHaveText(name);
   }
   await page.getByRole("link", { name: "Settings", exact: true }).click();
+  await page.getByRole("radio", { name: "Moderates: Ines" }).check();
+  await page
+    .getByRole("checkbox", { name: "Answers: Tomas", exact: true })
+    .uncheck();
+  await expect(page.locator("np-roles").getByText("Saved")).toBeVisible();
+  await accessible(page);
   await page.getByRole("button", { name: "Back up database" }).click();
   await expect(page.getByRole("alert")).toContainText("installed app");
   expect(problems).toEqual([]);

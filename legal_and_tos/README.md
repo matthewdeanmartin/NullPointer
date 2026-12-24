@@ -6,11 +6,12 @@ before relying on a quote. **Quoted** text is verbatim. **Reading** is interpret
 
 Who decided this: earlier AI sessions wrote these notes and the rules in them. They are advice to weigh,
 not decisions by the owner. The owner has since chosen vote arrows with a score, several accepted answers,
-and hats in December under a name of our own, RoHATSu.
+hats in December under a name of our own, RoHATSu,
+reputation and badge counts beside the avatar in the top bar, and vendor logos as avatars where the vendor permits it.
 
 Contents: [rules to keep](#rules-to-keep) · [Anthropic](#anthropic) · [OpenAI](#openai) ·
 [what t3code does](#what-t3code-does-and-does-not-prove) · [CLI isolation](#cli-isolation-test-results) ·
-[Stack Overflow trade dress](#stack-overflow-trade-dress) · [USWDS](#uswds) · [open questions](#open-questions)
+[Stack Overflow trade dress](#stack-overflow-trade-dress) · [logos as avatars](#logos-as-avatars) · [USWDS](#uswds) · [open questions](#open-questions)
 
 ## Rules to keep
 
@@ -26,7 +27,8 @@ Contents: [rules to keep](#rules-to-keep) · [Anthropic](#anthropic) · [OpenAI]
    hard limits apply either way. No schedules, no account
    rotation or pooling, no hosted or shared mode on subscription credentials.
 6. Keep API keys available as an equal choice. Do not hide a vendor's authentication methods.
-7. Name vendors in plain text only. No vendor logos and no vendor names in product or feature names.
+7. No vendor names in product or feature names. A vendor's logo only where
+   [its own rules allow it](#logos-as-avatars), and otherwise a robot head.
 8. Do not reuse Stack Overflow's name, logo, wordmark treatment, palette or copy.
 
 ## Anthropic
@@ -183,7 +185,7 @@ combination of distinctive choices. The first NullPointer UI combined several of
 | --- | --- |
 | Orange glyph with a light/bold two-part wordmark | Own mark and a single-weight wordmark |
 | Charcoal dark theme with orange actions and light blue links | Navy, paper and teal on USWDS tokens |
-| Reputation number and coloured badge dots by the avatar | Plain-language totals on the profile page |
+| Reputation number and coloured badge dots by the avatar | The number and one count with our own sign, no gold, silver and bronze dots (the owner chose to show them) |
 | Home / Questions / Tags / Users / Saved in the same order with similar icons | Own names and grouping |
 | Vote arrows, green tick and owner card in the same positions | "Verified by you" evidence as the main signal |
 | Vote arrows with a score between them | The words "Helped" and "Didn't help" below the answer |
@@ -191,6 +193,49 @@ combination of distinctive choices. The first NullPointer UI combined several of
 
 User posts on Stack Exchange are licensed under Creative Commons BY-SA. Any future import feature must
 keep attribution and share-alike terms, and must not mix imported text into published pages silently.
+
+## Logos as avatars
+
+Checked 2026-12-24. The question was whether an independent open source app may show a vendor's logo as
+the avatar of a voice, without asking.
+
+| Vendor | Reading | In the app |
+| --- | --- | --- |
+| OpenRouter | Offered for this use | Their mark, unchanged |
+| OpenAI | Permission needed | Robot head |
+| Anthropic | Permission needed | Robot head |
+| Ollama | Permission needed | Robot head |
+
+[OpenRouter brand page](https://openrouter.ai/brand):
+
+> The mark alone — avatars, favicons, small sizes.
+
+> Please don’t stretch, recolor, or remix the marks.
+
+The app uses `glyph-grape.svg` on white. Keep its colour and proportions. Characters that run through
+OpenRouter get robots, because they are the owner's own creations.
+
+[OpenAI brand guidelines](https://openai.com/brand/):
+
+> Don’t use the logo without permission or outside OpenAI’s terms.
+
+[Anthropic trademark guidelines](https://www.anthropic.com/legal/trademark-guidelines):
+
+> You may only use our trademarks as specifically permitted by us and only in materials we approve
+> beforehand.
+
+[Ollama terms](https://ollama.com/terms):
+
+> These Terms do not grant you any rights to use our branding without permission.
+
+If one of them says yes later, add its mark to `client/avatar.ts`, a row here and a line under Pictures in
+`product/colophon.html`.
+
+## Copying a picture of the author
+
+**Profile → Your picture** asks GitHub or Gravatar once, only when the author selects it, and keeps the
+copy. Gravatar gets a SHA-256 hash of the email address. A hash of a known address can be recognized, so it
+is optional and the page says what is sent. The address itself is neither sent nor kept.
 
 ## Importing profiles
 

@@ -15,7 +15,7 @@ Nobody's questions are on this site. The archive below is a sample.
 
 - There is no hosted version, account or public API. To use it, install it.
 - It needs Node.js 26.13.1 or a later 26 release. Windows and Linux are tested.
-- The [demo]({{BASE}}demo/) needs JavaScript. Its only voice, Socrates, is a script and not a model.
+- The [demo]({{BASE}}demo/) needs JavaScript. Its three voices are scripts and not models.
 - It connects to Claude Code, Codex, OpenRouter and Ollama. It is not affiliated with or endorsed by Anthropic, OpenAI or Stack Overflow.
 
 ## If you change the code

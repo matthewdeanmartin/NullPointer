@@ -49,9 +49,14 @@ import {
   validPath,
 } from "./cli.ts";
 import { sources } from "../contracts/person.ts";
-import { LookupError, lookUp } from "./people.ts";
+import { LookupError, lookUp, picture } from "./people.ts";
 import { defaults, prompts } from "./prompts.ts";
 import { article } from "../contracts/journey.ts";
+import {
+  answeringSchema,
+  maxAnswerers,
+  portraitSources,
+} from "../contracts/roles.ts";
 import { earnedHats } from "../contracts/hats.ts";
 import { open } from "./open.ts";
 import { rising } from "./rising.ts";
@@ -214,17 +219,14 @@ export async function api(
     return message?.id === undefined ? res.code(202).send() : reply;
   });
   function account() {
-    const prefs = s.row("SELECT * FROM preferences");
     const facts = s.facts();
     const { stats, ...rest } = standings(facts);
-    const inbox = s.all(
-      "SELECT p.rowid seq,p.id,p.q,p.body,p.author,p.created,json_extract(draft,'$.title') title,site FROM posts p JOIN questions ON questions.id=p.q WHERE p.run IS NOT NULL AND p.deleted IS NULL AND questions.deleted IS NULL ORDER BY p.rowid DESC",
-    );
     return {
-      profiles: s.all("SELECT * FROM profiles ORDER BY rowid"),
-      active: prefs.active,
-      inbox,
-      read: prefs.inbox_read,
+      profiles: s.voices(),
+      answering: s.answering(),
+      moderator: s.moderator().id,
+      portrait: s.portrait(),
+      inbox: s.inbox(),
       stats,
       ...rest,
       hats: earnedHats(facts, s.articles()),
@@ -232,19 +234,65 @@ export async function api(
     };
   }
   app.get("/api/account", async () => account());
+  // Pages ask for this now and then, so it is smaller than the account.
+  app.get("/api/inbox", async () => s.inbox());
   app.post("/api/inbox", async (req) => {
-    const { seq } = z.object({ seq: z.int().nonnegative() }).parse(req.body);
-    s.run("UPDATE preferences SET inbox_read=max(inbox_read,?)", seq);
-    return account();
+    const input = z
+      .union([
+        z.strictObject({ posts: z.array(id).max(500), seen: z.boolean() }),
+        // Only what the page has shown, so a reply that just came stays new.
+        z.strictObject({ upTo: z.int().nonnegative() }),
+      ])
+      .parse(req.body);
+    s.tx(() => {
+      if ("upTo" in input)
+        s.run(
+          "UPDATE posts SET seen=1 WHERE seen=0 AND run IS NOT NULL AND rowid<=?",
+          input.upTo,
+        );
+      else
+        for (const post of input.posts)
+          s.run(
+            "UPDATE posts SET seen=? WHERE id=? AND run IS NOT NULL",
+            ...[Number(input.seen), post],
+          );
+    });
+    return s.inbox();
   });
-  app.post("/api/active", async (req) => {
-    const who = profileId.parse((req.body as any)?.id);
-    check(s.one("SELECT id FROM profiles WHERE id=? AND model<>''", who));
-    s.run("UPDATE preferences SET active=?", who);
-    return account();
+  function setAnswering(ids: string[]) {
+    for (const who of ids)
+      check(s.one("SELECT id FROM profiles WHERE id=? AND model<>''", who));
+    s.put("answering", JSON.stringify(ids));
+  }
+  const saveImage = (type: string, data: Buffer) => {
+    const key = randomUUID();
+    s.run("INSERT INTO images(id,type,data) VALUES(?,?,?)", key, type, data);
+    return "/images/" + key;
+  };
+  // Asks the other site once. After that the copy here is used.
+  app.post("/api/portrait", async (req) => {
+    const input = z
+      .strictObject({
+        source: z.enum(portraitSources),
+        who: z.string().max(300),
+      })
+      .parse(req.body);
+    try {
+      const { type, data } = await picture(input.source, input.who);
+      check(imageKind(data) === type, 400);
+      s.tx(() =>
+        s.setPortrait({ ...s.portrait(), image: saveImage(type, data) }),
+      );
+      return s.portrait();
+    } catch (e) {
+      if (e instanceof LookupError) return { problem: e.message };
+      throw e;
+    }
   });
   app.post("/api/profile", async (req) => {
-    const p = profile.parse(req.body);
+    const { answers, ...p } = profile
+      .extend({ answers: z.boolean().optional() })
+      .parse(req.body);
     check(
       p.provider !== "practice" &&
         p.model &&
@@ -267,7 +315,17 @@ export async function api(
         p.card,
         p.effort,
       );
-      s.run("UPDATE preferences SET active=?", p.id);
+      if (answers === undefined) return;
+      const others = s.answering().filter((v) => v !== p.id);
+      setAnswering(
+        answers
+          ? // The simulator only fills in until there is someone real.
+            answeringSchema.parse([
+              ...others.filter((v) => v !== "practice"),
+              p.id,
+            ])
+          : others,
+      );
     });
     return account();
   });
@@ -281,6 +339,8 @@ export async function api(
       defaults,
       about: s.setting("about"),
       person: s.person(),
+      answering: s.answering(),
+      portrait: s.portrait(),
       moderation: s.moderation(),
       peer: s.peer(),
       closing: s.closing(),
@@ -311,6 +371,15 @@ export async function api(
         put("rising.off", input.rising ? "" : "1");
       if (input.limits) put("limits", JSON.stringify(input.limits));
       if (input.closing) put("closing", JSON.stringify(input.closing));
+      if (input.answering) setAnswering(input.answering);
+      if (input.portrait) {
+        const { image } = input.portrait;
+        check(
+          !image ||
+            s.one("SELECT 1 FROM images WHERE id=?", image.split("/").at(-1)!),
+        );
+        s.setPortrait(input.portrait);
+      }
       if (input.moderation) {
         put("moderation.voice", input.moderation.voice);
         put("moderation.auto", input.moderation.auto ? "1" : "");
@@ -365,14 +434,8 @@ export async function api(
   app.get("/api/key", async () => ({
     configured: Boolean(await (await keyring()).getPassword()),
   }));
-  /** The chosen moderator, or the active voice if that one is gone. */
-  function moderate(q: string) {
-    const { voice } = s.moderation();
-    const who =
-      s.one("SELECT id FROM profiles WHERE id=? AND model<>''", voice)?.id ??
-      s.row("SELECT active FROM preferences").active;
-    voices.start(q, who, "check", "moderator");
-  }
+  const moderate = (q: string) =>
+    voices.start(q, s.moderator().id, "check", "moderator");
   app.post("/api/q/:id/moderate", async (req) => {
     const q = z.object({ id }).parse(req.params).id;
     moderate(q);
@@ -408,15 +471,25 @@ export async function api(
   app.post("/api/q/:id/submit", async (req) => {
     const q = z.object({ id }).parse(req.params).id;
     const input = z
-      .object({ version, asking: z.boolean().optional() })
+      .object({
+        version,
+        /** Who the author is about to ask for an answer. */
+        asking: z.array(profileId).default([]),
+      })
       .parse(req.body);
     const posted = () =>
       s.row("SELECT count(*) n FROM revisions WHERE q=?", q).n;
     const before = posted();
     s.tx(() => s.snapshot(q, input.version));
-    // Once per question. A voice about to answer asks for what it needs itself.
+    // Once per question. A moderator who is about to answer it too can ask for
+    // what it needs then, so it does not take two turns.
     const now = posted();
-    if (now === 1 && !input.asking && s.moderation().auto) moderate(q);
+    if (
+      now === 1 &&
+      s.moderation().auto &&
+      !input.asking.includes(s.moderator().id)
+    )
+      moderate(q);
     // New questions get a vote. An edit gives a closed one another chance.
     if (now > before && (now === 1 || s.get(q).closed)) voices.closers(q);
     return s.thread(q);
@@ -462,6 +535,11 @@ export async function api(
     "image/jpeg": /^\xff\xd8\xff/,
     "image/webp": /^RIFF[\s\S]{4}WEBP/,
   };
+  /** Read from the bytes, whatever the sender calls it. */
+  function imageKind(data: Buffer) {
+    const start = data.subarray(0, 12).toString("latin1");
+    return imageTypes.find((type) => starts[type].test(start));
+  }
   const imageLimit = 6 * 1024 * 1024;
   app.addContentTypeParser(
     [...imageTypes],
@@ -471,10 +549,8 @@ export async function api(
   app.post("/api/images", { bodyLimit: imageLimit }, async (req) => {
     const type = z.enum(imageTypes).parse(req.headers["content-type"]);
     const data = req.body as Buffer;
-    check(starts[type].test(data.subarray(0, 12).toString("latin1")), 400);
-    const key = randomUUID();
-    s.run("INSERT INTO images(id,type,data) VALUES(?,?,?)", key, type, data);
-    return { url: "/images/" + key };
+    check(imageKind(data) === type, 400);
+    return { url: saveImage(type, data) };
   });
   // An <img> cannot send the session header. The random name and the policy
   // header below keep other sites from reading one.
@@ -741,7 +817,7 @@ export async function api(
   app.post("/api/q/:id/panel", async (req) => {
     const q = z.object({ id }).parse(req.params).id;
     const { who } = z
-      .strictObject({ who: z.array(profileId).min(2).max(5) })
+      .strictObject({ who: z.array(profileId).min(1).max(maxAnswerers) })
       .parse(req.body);
     s.live(q);
     voices.panel(q, [...new Set(who)]);

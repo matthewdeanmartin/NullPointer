@@ -24,9 +24,14 @@ import type { Article, Journey } from "../../contracts/journey.ts";
 import { earnedHats } from "../../contracts/hats.ts";
 import type { Happening } from "../../contracts/timeline.ts";
 import { noClosing, noPeers, usualLimits } from "../../contracts/review.ts";
+import {
+  moderatorOf,
+  type Message,
+  type Portrait,
+} from "../../contracts/roles.ts";
 import { wakes } from "../../contracts/wake.ts";
 import { sampleJourney, seeds } from "./seed";
-import { consider } from "./socrates";
+import { cast, perform } from "./voices";
 
 /**
  * Takes the place of client/api.ts in the public demo. It answers the same
@@ -50,7 +55,11 @@ type Question = Omit<
 interface State0 {
   questions: Question[];
   profiles: Profile[];
-  read: number;
+  /** Replies that are read. */
+  seen: string[];
+  answering: string[];
+  moderation: { voice: string; auto: boolean };
+  portrait: Portrait;
   about: string;
   person: Person;
   prompts: typeof defaults;
@@ -61,15 +70,6 @@ interface State0 {
   articles: Article[];
   hat: string;
 }
-const socrates: Profile = {
-  id: "socrates",
-  name: "Socrates",
-  provider: "practice",
-  model: "Demo script",
-  route: "",
-  card: "Never answers. Asks the question that helps you answer it yourself.",
-  effort: "",
-} as unknown as Profile;
 const blankVoice = (id: Profile["provider"], name: string): Profile => ({
   ...{ id, name, provider: id },
   ...{ model: "", route: "", card: "", effort: "" },
@@ -124,13 +124,18 @@ function begin(): State0 {
   return {
     questions,
     profiles: [
-      socrates,
+      ...cast,
       blankVoice("claude", "Claude"),
       blankVoice("codex", "Codex"),
       blankVoice("openrouter", "OpenRouter"),
       blankVoice("ollama", "Ollama"),
     ],
-    read: 1e9,
+    seen: replies(questions)
+      .slice(2)
+      .map((p) => p.id),
+    answering: cast.map((p) => p.id),
+    moderation: { voice: "socrates", auto: false },
+    portrait: { seed: "Sam Sample", image: "" },
     about: "",
     person: structuredClone(nobody),
     prompts: { ...defaults },
@@ -144,7 +149,7 @@ function begin(): State0 {
     hat: "",
   };
 }
-const key = "nullpointer-demo-8";
+const key = "nullpointer-demo-9";
 function load(): State0 {
   try {
     const saved = localStorage.getItem(key);
@@ -397,20 +402,36 @@ const facts = () =>
           })),
       };
     });
-function account() {
-  const replies = state.questions
+/** Newest first. */
+function replies(questions: Question[]) {
+  return questions
     .filter((q) => !q.deleted)
     .flatMap((q) =>
       q.posts
         .filter((p) => p.bot && !p.deleted)
-        .map((p) => ({ q: q.id, title: q.draft.title, ...p })),
+        .map((p) => ({ ...p, q: q.id, title: q.draft.title, site: q.site })),
     )
     .sort((a, b) => (a.created < b.created ? 1 : -1));
+}
+function inbox(): Message[] {
+  const all = replies(state.questions);
+  return all.map((p, i) => ({
+    ...{ seq: all.length - i, q: p.q, id: p.id, author: p.author, bot: p.bot },
+    ...{ type: p.type, created: p.created, title: p.title, site: p.site },
+    ...{ body: p.body.slice(0, 400) },
+    seen: Number(state.seen.includes(p.id)),
+  }));
+}
+const moderator = () =>
+  moderatorOf(state.profiles, state.moderation.voice, state.answering)?.id ??
+  "socrates";
+function account() {
   return copy({
     profiles: state.profiles,
-    active: "socrates",
-    inbox: replies.map((p, i) => ({ ...p, seq: replies.length - i })),
-    read: Math.min(state.read, 1e9),
+    answering: state.answering,
+    moderator: moderator(),
+    portrait: state.portrait,
+    inbox: inbox(),
     ...standings(facts()),
     ...{ hats: earnedHats(facts(), state.articles), hat: state.hat },
   });
@@ -466,7 +487,9 @@ const settings = () => ({
   ...{ autodetect: false, paths: { claude: "", codex: "" } },
   ...{ prompts: copy(state.prompts), defaults, about: state.about },
   person: copy(state.person),
-  moderation: { voice: "", auto: false },
+  answering: [...state.answering],
+  moderation: { ...state.moderation },
+  portrait: { ...state.portrait },
   ...{ peer: noPeers, closing: noClosing, limits: usualLimits },
   following: copy(following()),
   ...{ journey: copy(state.journey), hat: state.hat, rising: false },
@@ -502,30 +525,46 @@ function archive(params: URLSearchParams) {
 
 const working = new Map<string, Promise<void>>();
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
-function turn(q: Question, reason: string, parent: string | null = null) {
-  if (q.runs.some((r) => r.state === "running")) return;
+/** A bit apart, so you can see them arrive. */
+function ask(q: Question, ids: string[], reason = "asked") {
+  for (const [i, id] of ids.entries()) turn(q, id, reason, null, i * 700);
+}
+function turn(
+  q: Question,
+  who: string,
+  reason: string,
+  parent: string | null = null,
+  later = 0,
+) {
+  const voice = state.profiles.find((p) => p.id === who);
+  if (!voice?.model) throw refuse(400);
+  const busy = q.runs.some(
+    (r) => r.state === "running" && r.persona?.id === who,
+  );
+  if (busy) return;
   const run = {
     ...{ key: crypto.randomUUID(), version: q.version, purpose: "turn" },
-    ...{ provider: "practice", model: socrates.model, route: "" },
-    ...{ persona: socrates, state: "running", created: stamp() },
+    ...{ provider: "practice", model: voice.model, route: "" },
+    ...{ persona: voice, state: "running", created: stamp() },
+    ...{ role: reason === "check" ? "moderator" : "member" },
     ...{ usage: null, result: null, error: null },
   } as unknown as Thread["runs"][number];
   q.runs.unshift(run);
   working.set(
     run.key,
-    pause(1100).then(() => {
+    pause(1100 + later).then(() => {
       if (run.state !== "running") return;
-      const move = consider(thread(q), "socrates", reason, parent);
+      const move = perform(who, thread(q), reason, parent, () => recallOne(q));
       const { tool, ...input } = move;
       let id = crypto.randomUUID() as string;
       if (reason === "check")
-        q.voters = q.voters.filter((v) => v !== "Socrates");
+        q.voters = q.voters.filter((v) => v !== voice.name);
       if (move.tool === "vote_up") {
-        q.voters.push("Socrates");
-        log(q, "passed", { who: "Socrates" });
+        q.voters.push(voice.name);
+        log(q, "passed", { who: voice.name });
       } else if (move.tool === "edit_post") {
         id = move.id;
-        log(q, "edit", { who: "Socrates", post: id });
+        log(q, "edit", { who: voice.name, post: id });
         const old = q.posts.find((p) => p.id === id)!;
         old.history.push(old.body);
         old.body = move.text;
@@ -534,7 +573,7 @@ function turn(q: Question, reason: string, parent: string | null = null) {
           ...{ id, version: q.version, body: move.text, created: stamp() },
           type: move.tool === "post_answer" ? "answer" : "comment",
           parent: (move.tool === "post_comment" && move.answer) || null,
-          ...{ author: "Socrates", bot: "socrates", run: run.key },
+          ...{ author: voice.name, bot: who, run: run.key },
           ...{ history: [], vote: 0, deleted: null },
           ...{ closed: null, closed_note: "", accepted: 0 },
         });
@@ -542,7 +581,7 @@ function turn(q: Question, reason: string, parent: string | null = null) {
       run.state = "done";
       run.result = JSON.stringify({
         system: `This voice is a script in the demo, so it is not told anything. A real voice is told this:\n\n${state.prompts.boundaries}\n\n# When to ask first\n\n${state.prompts.review}\n\n# Answers\n\n${state.prompts.answer}`,
-        opening: `You are Socrates. You were called to the question "${q.draft.title}".`,
+        opening: `You are ${voice.name}. You were called to the question "${q.draft.title}".`,
         calls: [
           {
             tool: "read_thread",
@@ -559,6 +598,19 @@ function turn(q: Question, reason: string, parent: string | null = null) {
       keep();
     }),
   );
+}
+/** Something like it that worked, with the first lines of the answer. */
+function recallOne(q: Question) {
+  const hit = similar(q.draft.title + " " + q.draft.tags.join(" "), q.id).find(
+    (s) => s.verified,
+  );
+  if (!hit) return undefined;
+  const from = find(hit.id);
+  const answer = from.posts.find(
+    (p) => p.id === from.outcomes.find((o) => o.result === "worked")?.answer,
+  );
+  const text = answer?.body.split("\n\n")[0] ?? "";
+  return text ? { hit, text: text.replace(/\s+/g, " ") } : undefined;
 }
 function award(q: Question, answer: string) {
   const open = q.bounties.find((b) => !b.answer);
@@ -650,14 +702,15 @@ function act(q: Question, a: any) {
         ...{ answer: a.answer, result, environment, note, created: stamp() },
       });
       if (result === "worked") award(q, a.answer);
-      if (result !== "worked" && target.bot === "socrates") turn(q, "failed");
+      if (result !== "worked" && target.bot) turn(q, target.bot, "failed");
       break;
     }
     case "post": {
       submit(q);
       const called =
-        a.type === "comment" &&
-        wakes(a.body, a.parent, q.posts, [socrates]).length;
+        a.type !== "comment"
+          ? []
+          : wakes(a.body, a.parent, q.posts, state.profiles);
       q.posts.push({
         ...{ id: crypto.randomUUID(), type: a.type, parent: a.parent },
         ...{ author: "me", bot: null, run: null, version: q.version },
@@ -670,7 +723,7 @@ function act(q: Question, a: any) {
           accepted: 0,
         },
       });
-      if (called) turn(q, "reply", a.parent);
+      for (const p of called) turn(q, p.id, "reply", a.parent);
     }
   }
 }
@@ -708,13 +761,18 @@ function question(id: string, verb: string, data: any) {
       q.version++;
       q.updated = stamp();
       return copy(summary(q));
-    case "submit":
+    case "submit": {
+      const isNew = !q.revisions.length;
       submit(q);
+      if (isNew && state.moderation.auto && !data.asking?.includes(moderator()))
+        turn(q, moderator(), "check");
       break;
+    }
     case "turn":
+    case "panel":
       if (q.closed) throw refuse();
       submit(q);
-      turn(q, "asked");
+      ask(q, [data.who].flat());
       break;
     case "bounty":
       if (
@@ -729,7 +787,7 @@ function question(id: string, verb: string, data: any) {
       q.bounties.unshift({
         ...{ amount: data.amount, answer: null, created: stamp() },
       });
-      turn(q, "asked");
+      turn(q, data.who, "asked");
       break;
     case "recall": {
       // Socrates only asks questions, so grading by a voice needs the app.
@@ -744,7 +802,7 @@ function question(id: string, verb: string, data: any) {
     }
     case "moderate":
       submit(q);
-      turn(q, "check");
+      turn(q, moderator(), "check");
       break;
     case "action":
       act(q, data);
@@ -771,12 +829,18 @@ function answerCall(path: string, data: any): unknown {
   switch (head) {
     case "account":
       return account();
-    case "inbox":
-      state.read = data.seq;
-      return account();
-    case "active":
-      if (data.id !== "socrates") throw needsApp();
-      return account();
+    case "inbox": {
+      if (!data) return inbox();
+      const ids: string[] =
+        data.posts ??
+        inbox()
+          .filter((i) => i.seq <= data.upTo)
+          .map((i) => i.id);
+      const seen = data.seen ?? true;
+      state.seen = state.seen.filter((id) => !ids.includes(id));
+      if (seen) state.seen.push(...ids);
+      return inbox();
+    }
     case "archive":
       return archive(url.searchParams);
     case "rising":
@@ -806,8 +870,10 @@ function answerCall(path: string, data: any): unknown {
       if (data?.hat !== undefined) state.hat = data.hat;
       if (data?.about !== undefined) state.about = data.about;
       if (data?.person) state.person = data.person;
-      if (data?.moderation || data?.peer || data?.closing || data?.limits)
-        throw needsApp();
+      if (data?.peer || data?.closing || data?.limits) throw needsApp();
+      if (data?.answering) state.answering = data.answering;
+      if (data?.moderation) state.moderation = data.moderation;
+      if (data?.portrait) state.portrait = data.portrait;
       for (const [k, v] of Object.entries(data?.prompts ?? {})) {
         const name = k as keyof typeof defaults;
         state.prompts[name] = String(v) || defaults[name];

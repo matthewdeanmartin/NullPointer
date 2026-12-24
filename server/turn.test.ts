@@ -344,7 +344,7 @@ it("keeps moderating in replies, and lets a member step in when named", async ()
     ...["moderator", "moderator", "member"],
   ]);
 });
-it("checks a new question once when asked to, and not when a voice will answer", async () => {
+it("checks a new question once when asked to, and not when the moderator will answer it", async () => {
   await send("settings", { moderation: { voice: pat, auto: true } });
   const make = () => {
     const q = randomUUID();
@@ -358,9 +358,15 @@ it("checks a new question once when asked to, and not when a voice will answer",
   const draft = { ...blank, pointer: "P", title: "Why, though?" };
   await send(`q/${q}/save`, { version: 1, draft });
   await send(`q/${q}/submit`, { version: 2 });
-  await send(`q/${make()}/submit`, { version: 1, asking: true });
+  await send(`q/${make()}/submit`, { version: 1, asking: [pat] });
   await settle();
   expect(turnsTaken).toHaveLength(1);
+  // Someone else answers, so the moderator still has its own job.
+  await send(`q/${make()}/submit`, { version: 1, asking: [sam] });
+  await settle();
+  expect(turnsTaken.map((t) => t.visit.role)).toEqual([
+    ...["moderator", "moderator"],
+  ]);
 });
 it("wakes only who the author spoke to", async () => {
   const q = add({ title: "Who?" });

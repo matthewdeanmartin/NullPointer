@@ -1,12 +1,12 @@
 import { Component, input, signal } from "@angular/core";
 import { FormsModule } from "@angular/forms";
-import { isCli, type Profile, type Settings } from "../contracts/index.ts";
+import { isCli, type Profile } from "../contracts/index.ts";
 import type {
   ClosingSettings,
   LimitSettings,
   PeerSettings,
 } from "../contracts/review.ts";
-import { api } from "./api";
+import { load, save, settings } from "./settings";
 import { translate } from "./translations";
 
 /** What voices may do to each other and to your questions. Off at first. */
@@ -198,16 +198,14 @@ import { translate } from "./translations";
 export class Peers {
   lang = input("en");
   voices = input<Profile[]>([]);
-  settings = signal<Settings | null>(null);
+  settings = settings;
   message = signal("");
   /** Two steps before a subscription starts working by itself. */
   sure = signal(false);
   read = signal(false);
   t = (key: string) => (key ? translate(key, this.lang()) : "");
   constructor() {
-    void api<Settings>("settings")
-      .then((s) => this.settings.set(s))
-      .catch(() => {});
+    void load().catch(() => {});
   }
   ready() {
     return this.voices().filter((p) => p.model);
@@ -233,8 +231,6 @@ export class Peers {
     const known = chosen.filter((c) => this.voices().some((p) => p.id === c));
     return known.includes(id) ? known.filter((c) => c !== id) : [...known, id];
   }
-  private saving: Promise<unknown> = Promise.resolve();
-  /** Shown at once and sent in order, so quick changes do not undo each other. */
   save(change: {
     peer?: Partial<PeerSettings>;
     closing?: Partial<ClosingSettings>;
@@ -244,22 +240,11 @@ export class Peers {
     const peer = { ...now.peer, ...change.peer };
     const closing = { ...now.closing, ...change.closing };
     const limits = { ...now.limits, ...change.limits };
-    this.settings.set({ ...now, peer, closing, limits });
     this.message.set("");
-    this.saving = this.saving.then(async () => {
-      try {
-        await api(
-          "settings",
-          change.peer ? { peer } : change.limits ? { limits } : { closing },
-        );
-        this.message.set("Saved");
-      } catch {
-        this.message.set("Could not save");
-        // Go back to what is really in effect.
-        await api<Settings>("settings")
-          .then((s) => this.settings.set(s))
-          .catch(() => {});
-      }
+    void save(
+      change.peer ? { peer } : change.limits ? { limits } : { closing },
+    ).then((ok) => {
+      this.message.set(ok ? "Saved" : "Could not save");
     });
   }
 }

@@ -45,12 +45,16 @@ import {
   voiceBadges,
   type Standings,
 } from "../contracts/reputation.ts";
+import { maxAnswerers, type Message } from "../contracts/roles.ts";
 import { wakes } from "../contracts/wake.ts";
 import { api, demo, desktop, outdated, reset, service } from "./api";
+import { Avatar, mine } from "./avatar";
 import { Changes } from "./changes";
 import { About } from "./person";
 import { cache, Connection } from "./connection";
 import { Editor } from "./editor";
+import { Footer } from "./footer";
+import { InboxMenu, MessageLine, type Mark } from "./inbox";
 import { Review } from "./review";
 import { SimilarQuestions } from "./similar";
 import { Help } from "./help";
@@ -63,15 +67,9 @@ import { Glossary } from "./glossary";
 import { Hats } from "./hats";
 import { JourneyPage } from "./journey";
 import { Programs } from "./programs";
-import {
-  HatPicture,
-  look,
-  looks,
-  now,
-  setLook,
-  Snow,
-  type Look,
-} from "./season";
+import { Roles } from "./roles";
+import { load as loadSettings, settings } from "./settings";
+import { look, looks, now, setLook, Snow, type Look } from "./season";
 import { hats, voiceHats, type Hat, type HatRack } from "../contracts/hats.ts";
 import type { Extras } from "../contracts/journey.ts";
 import {
@@ -82,7 +80,6 @@ import {
 import {
   criteria,
   questionReasons,
-  type PeerSettings,
   type QuestionReason,
   type Scores,
 } from "../contracts/review.ts";
@@ -160,7 +157,8 @@ type Rendered = {
     Editor,
     Help,
     Moderation,
-    ...[Peers, Glossary, Hats, HatPicture, JourneyPage, Programs, Snow],
+    ...[Avatar, Footer, InboxMenu, MessageLine, Roles],
+    ...[Peers, Glossary, Hats, JourneyPage, Programs, Snow],
     Snippets,
     SuggestedEdit,
     SimilarQuestions,
@@ -372,7 +370,30 @@ export class Workspace {
       (id) => this.profiles.find((p) => p.id === id) ?? [],
     );
   }
-  active = simulator;
+  /** Who gets a turn from Post and ask. */
+  answering: string[] = [];
+  moderatorId = "";
+  get answerers() {
+    return this.profiles.filter(
+      (p) => p.model && this.answering.includes(p.id),
+    );
+  }
+  /** Left out of the question being written, and only of that one. */
+  skipped: string[] = [];
+  get chosen() {
+    return this.answerers.filter((p) => !this.skipped.includes(p.id));
+  }
+  /** Where one voice has to be suggested. */
+  get lead() {
+    return this.answerers[0] ?? simulator;
+  }
+  get moderator() {
+    return this.profiles.find((p) => p.id === this.moderatorId) ?? this.lead;
+  }
+  /** Nobody real answers yet. */
+  get pretending() {
+    return this.answerers.every((p) => p.provider === "practice");
+  }
   config: Profile = { ...simulator };
   custom = false;
   hasKey?: boolean;
@@ -384,25 +405,52 @@ export class Workspace {
   tagged: Standings["tagged"] = {};
   voiceEarned: Standings["badges"]["voices"] = {};
   mine: Standings["badges"]["mine"] = {};
-  inbox: {
-    seq: number;
-    q: string;
-    id: string;
-    body: string;
-    author: string;
-    created: string;
-    title: string;
-    site?: Site;
-  }[] = [];
+  inbox: Message[] = [];
   /** The newest replies from this side of the stairs. */
   get nearby() {
     return this.inbox
       .filter((i) => (i.site ?? "main") === this.area)
       .slice(0, 3);
   }
-  read = 0;
   get unread() {
-    return this.inbox.filter((i) => i.seq > this.read).length;
+    return this.inbox.filter((i) => !i.seen).length;
+  }
+  mark(change: Mark | { upTo: number }) {
+    void this.work(async () => {
+      this.inbox = await api("inbox", change);
+    });
+  }
+  markAll() {
+    this.mark({ upTo: this.inbox[0]?.seq ?? 0 });
+  }
+  /** Replies this page has shown, so marking one unread again sticks. */
+  private met = new Set<string>();
+  /** A reply counts as read once its question is on screen. */
+  private meet() {
+    const q = this.current();
+    if (!q || document.hidden) return;
+    const here = new Set(q.posts.map((p) => p.id));
+    const posts = this.inbox
+      .filter((i) => !i.seen && here.has(i.id) && !this.met.has(i.id))
+      .map((i) => i.id);
+    if (!posts.length) return;
+    for (const id of posts) this.met.add(id);
+    void api<Message[]>("inbox", { posts: posts.slice(0, 500), seen: true })
+      .then((inbox) => {
+        this.inbox = inbox;
+        this.cd.markForCheck();
+      })
+      .catch(() => {});
+  }
+  /** Voices can finish while the author reads something else. */
+  private async peek() {
+    if (document.hidden || !this.loaded()) return;
+    try {
+      this.inbox = await api("inbox");
+      this.cd.markForCheck();
+    } catch {
+      // The next look may work.
+    }
   }
   rack: HatRack = { mine: [], voices: {} };
   worn = "";
@@ -485,12 +533,6 @@ export class Workspace {
       .sort((a, b) => this.fitness(b.id) - this.fitness(a.id))[0];
     return best && this.fitness(best.id) ? best.id : "";
   }
-  get provider() {
-    return this.active.provider;
-  }
-  get model() {
-    return this.active.model;
-  }
   panel = "";
   past: string[] = [];
   detail?: Run;
@@ -543,10 +585,9 @@ export class Workspace {
   account(data: any) {
     if (!data.profiles) return;
     this.profiles = data.profiles;
-    const next = this.profiles.find((p) => p.id === data.active)!;
-    if (JSON.stringify(this.active) !== JSON.stringify(next))
-      this.preview = undefined;
-    this.active = next;
+    this.answering = data.answering;
+    this.moderatorId = data.moderator;
+    if (data.portrait) mine.set(data.portrait);
     this.stats = data.stats;
     this.reputation = data.reputation;
     this.tagged = data.tagged;
@@ -555,26 +596,28 @@ export class Workspace {
     this.worn = data.hat ?? "";
     this.mine = data.badges.mine;
     this.inbox = data.inbox;
-    this.read = data.read;
+    this.meet();
   }
-  switchMode(event: Event) {
-    const select = event.target as HTMLSelectElement;
-    const id = select.value;
-    select.value = this.active.id;
-    this.select(id);
+  /** After a change of who does what. */
+  recount() {
+    void this.work(async () => this.account(await api("account")));
   }
-  select(id: string) {
-    const profile = this.profiles.find((p) => p.id === id);
-    if (!profile?.model) {
-      if (profile) this.configure(profile);
-      return;
-    }
-    void this.work(async () => {
-      this.account(await api("active", { id }));
-      this.models = [];
-      this.notice.set(this.mode(this.active));
-    });
+  /** What a voice does here, in words. */
+  jobs(p: Profile) {
+    const s = settings();
+    return [
+      ...(this.answering.includes(p.id) ? ["Answers"] : []),
+      ...(this.moderatorId === p.id ? ["Moderates"] : []),
+      ...(s && s.peer.mode !== "off" && s.peer.voices.includes(p.id)
+        ? ["Reviews answers"]
+        : []),
+      ...(s?.closing.on && s.closing.voices.includes(p.id)
+        ? ["Votes to close"]
+        : []),
+    ];
   }
+  /** Ticked for a voice that is new here, or while only Practice answers. */
+  joins = true;
   configure(p: Profile, duplicate = false) {
     this.config = { ...p };
     if (duplicate) {
@@ -582,6 +625,8 @@ export class Workspace {
       this.config.name = "";
       this.config.card = "";
     }
+    this.joins =
+      duplicate || !p.model || this.pretending || this.answering.includes(p.id);
     this.fillModel();
     this.custom = this.config.id !== this.config.provider;
     this.models = [];
@@ -603,15 +648,16 @@ export class Workspace {
     void this.work(async () => {
       if (this.config.provider === "openrouter" && this.key.trim())
         await this.saveKey(false);
-      this.account(await api("profile", this.config));
+      const { config, joins } = this;
+      this.account(await api("profile", { ...config, answers: joins }));
+      await loadSettings();
       this.close();
-      this.notice.set(this.mode(this.active) + " · " + this.model);
+      this.notice.set(
+        this.mode(config) +
+          " · " +
+          this.t(joins ? "Answers your questions" : "Saved"),
+      );
     });
-  }
-  markRead() {
-    void this.work(async () =>
-      this.account(await api("inbox", { seq: this.inbox[0]?.seq ?? 0 })),
-    );
   }
   async searchAll() {
     this.search.page = 0;
@@ -708,14 +754,19 @@ export class Workspace {
       clearTimeout(this.timer);
       this.timer = setTimeout(() => void this.flush(), 250);
     });
+    // The demo's voices speak only while someone is on their question.
+    const timer = demo ? undefined : setInterval(() => void this.peek(), 20000);
+    this.destroy.onDestroy(() => clearInterval(timer));
     this.route.paramMap.pipe(takeUntilDestroyed()).subscribe((params) => {
+      this.met.clear();
+      this.skipped = [];
       void this.work(async () => {
         const id = params.get("id");
         this.account(await api("account"));
         if (this.page === "settings") {
           const wanted =
             this.route.snapshot.queryParamMap.get("model") ??
-            (this.provider === "practice" ? "claude" : this.provider);
+            (this.pretending ? "claude" : this.lead.provider);
           const profile = this.profiles.find((p) => p.id === wanted);
           if (profile) this.configure(profile);
         }
@@ -727,8 +778,9 @@ export class Workspace {
             })
             .catch(() => {});
         if (this.page === "publish") await this.loadSite();
-        if (["settings", "meta"].includes(this.page)) {
-          const s = await api<Settings>("settings");
+        if (["settings", "meta", "users"].includes(this.page)) {
+          await loadSettings();
+          const s = settings()!;
           this.risingOn = s.rising;
           this.metaSource = s.metaSource;
         }
@@ -749,7 +801,7 @@ export class Workspace {
 
         if (id) {
           if (!(await this.flush())) return;
-          this.peer = (await api("settings")).peer;
+          await loadSettings();
           const q = await api<Thread>("q/" + id);
           this.setThread(q);
           this.form.reset(
@@ -807,6 +859,10 @@ export class Workspace {
     event: BeforeUnloadEvent,
   ) {
     if (this.dirty() || this.text["self"]?.trim()) event.preventDefault();
+  }
+  @HostListener("document:visibilitychange") returned() {
+    this.meet();
+    void this.peek();
   }
   @HostListener("document:drop", ["$event"]) block(event: DragEvent) {
     event.preventDefault();
@@ -1112,14 +1168,16 @@ export class Workspace {
         .replace(/ href="[^"]*"/g, "") || ""
     );
   }
-  /** Posts first if needed, then gives the voice a turn. No dialog. */
-  async ask(who = this.active) {
-    if (!who.model) {
-      this.configure(who);
+  /** Posts first if needed, then gives them a turn at once. No dialog. */
+  async ask(...who: Profile[]) {
+    const missing = who.find((p) => !p.model);
+    if (missing) {
+      this.configure(missing);
       return;
     }
-    if (this.edit) await this.done(true);
-    if (this.edit) return;
+    const ids = who.map((p) => p.id);
+    if (this.edit) await this.done(ids);
+    if (this.edit || !ids.length) return;
     if (this.current()!.closed) {
       this.notice.set(
         this.t("This question is closed, so nobody was asked to answer."),
@@ -1129,7 +1187,7 @@ export class Workspace {
     }
     void this.work(async () => {
       if (!(await this.flush())) return;
-      this.setThread(await api(this.path("turn"), { who: who.id }));
+      this.setThread(await api(this.path("panel"), { who: ids }));
     });
   }
   /** The same turn again, with whatever was special about it. */
@@ -1142,13 +1200,13 @@ export class Workspace {
       );
     });
   }
+  mostVoices = maxAnswerers;
   panelVoices: string[] = [];
   get ready() {
     return this.helpers.filter((p) => p.model);
   }
   chooseSeveral() {
-    // The rest are the author's choice, since some of them cost money.
-    this.panelVoices = this.active.model ? [this.active.id] : [];
+    this.panelVoices = this.answerers.map((p) => p.id);
     this.modal("Ask several");
   }
   askSeveral() {
@@ -1177,7 +1235,7 @@ export class Workspace {
   startBounty() {
     const [amount] = this.affordable;
     const voice =
-      this.ready.find((p) => p.id === this.active.id) ?? this.ready[0];
+      this.ready.find((p) => this.answering.includes(p.id)) ?? this.ready[0];
     if (!amount || !voice) return;
     this.bounty.amount = amount;
     this.backer(voice.id);
@@ -1218,10 +1276,9 @@ export class Workspace {
   peerCount(answer: string, vote: number) {
     return this.peersOf(answer).filter((r) => r.vote === vote).length;
   }
-  peer?: PeerSettings;
   /** Someone chosen as a reviewer has another voice's answer left to grade. */
   get reviewable() {
-    const { peer } = this;
+    const peer = settings()?.peer;
     return (
       !!peer &&
       peer.mode !== "off" &&
@@ -1305,16 +1362,17 @@ export class Workspace {
   }
   /** Configured voices, then the apps still to set up. */
   get helpers() {
-    if (demo) return [this.active];
+    const answers = (p: Profile) => this.answering.includes(p.id);
+    if (demo) return this.profiles.filter((p) => p.model);
     const real = this.profiles.filter((p) => p.provider !== "practice");
     const ready = this.profiles.filter(
-      (p) => p.model && (p.provider !== "practice" || p.id === this.active.id),
+      (p) => p.model && (p.provider !== "practice" || answers(p)),
     );
     return [
       ...ready.sort(
         (a, b) =>
           this.fitness(b.id) - this.fitness(a.id) ||
-          Number(b.id === this.active.id) - Number(a.id === this.active.id),
+          Number(answers(b)) - Number(answers(a)),
       ),
       ...real.filter((p) => !p.model && isCli(p.provider)),
     ];
@@ -1348,7 +1406,7 @@ export class Workspace {
           ? "Signed out"
           : "";
   }
-  async done(asking = false) {
+  async done(asking: string[] = []) {
     if (
       !this.form.controls.pointer.value.trim() ||
       !this.form.controls.title.value.trim()
@@ -1469,7 +1527,7 @@ export class Workspace {
     });
   }
   get price() {
-    return prices.get(this.model);
+    return prices.get(this.moderator.model);
   }
   async saveKey(remove: boolean) {
     await api("key", { key: remove ? "" : this.key.trim() });
@@ -1485,14 +1543,16 @@ export class Workspace {
     this.candidates = this.candidates.filter((c) => open.includes(c));
     void this.work(async () => {
       this.preview = undefined;
+      // Judging answers is a moderator's kind of work.
+      const who = this.moderator;
       const spec: RequestSpec = {
         purpose: "judge",
         key: crypto.randomUUID(),
-        model: this.model,
-        route: this.active.route,
-        persona: this.active,
+        model: who.model,
+        route: who.route,
+        persona: who,
         version: this.current()!.version,
-        provider: this.provider,
+        provider: who.provider,
         candidates: this.candidates,
       };
       this.preview = await api(this.path("preview"), spec);

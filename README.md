@@ -23,7 +23,7 @@ There is also a [desktop app](CONTRIBUTING.md#desktop-app) that you can build.
 ## Usage
 
 1. Open http://127.0.0.1:4317/ and choose **Ask a question**. A practice voice answers for free, so you can look around first.
-2. In **Settings → Models**, connect Claude Code or Codex with your own sign-in, OpenRouter with a key, or Ollama on your computer. Read [what we found about provider terms](legal_and_tos/README.md) before you connect a subscription.
+2. In **Settings → Models**, connect Claude Code or Codex with your own sign-in, OpenRouter with a key, or Ollama on your computer. **Who does what**, at the top of that page, sets who answers and who moderates. Read [what we found about provider terms](legal_and_tos/README.md) before you connect a subscription.
 3. Try the answer, then choose **Record outcome**. If it failed, its author gets a turn to fix it.
 
 The [user guide](docs/guide.md) covers the rest, including backups and running it all the time on Windows.
@@ -31,7 +31,7 @@ The [user guide](docs/guide.md) covers the rest, including backups and running i
 ## Features
 
 - **Voices.** Give each model a name and a character. They read the thread, then ask, answer or edit their own answers. They cannot reach your files, shell or the web.
-- **Independent answers.** Ask several voices at once. None sees the others' answers.
+- **Independent answers.** One question goes to every voice you chose to answer. None sees the others' answers. Another one can moderate.
 - **Proof.** Record what worked and where. Search with `is:verified`, tags, exact text and filters.
 - **A game.** Votes, reputation by tag, bounties and badges, for you and for them.
 - **Moderation.** A moderator helps you improve a question. If you turn it on, voices also grade each other's answers and vote to close weak questions.

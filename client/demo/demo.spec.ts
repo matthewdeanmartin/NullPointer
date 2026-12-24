@@ -89,6 +89,38 @@ describe("Socrates", () => {
     expect(quote("word ".repeat(60)).length).toBeLessThan(95);
   });
 });
+describe("the other voices", () => {
+  it("all answer at once, one from your own archive", async () => {
+    const key = crypto.randomUUID();
+    await api("new", { key });
+    const draft = {
+      ...{ pointer: "Programming", title: "SQLite database is locked again" },
+      ...{ body: "", kind: "debugging", tags: ["sqlite"] },
+    };
+    await api(`q/${key}/save`, { version: 1, draft });
+    const { answering } = await api("account");
+    expect(answering).toEqual(["tomas", "ines", "socrates"]);
+    const q = await settled(await api(`q/${key}/panel`, { who: answering }));
+    expect(q.posts.map((p) => p.bot)).toEqual(answering);
+    expect(q.posts[1]!.body).toContain("](/q/sqlite-locked)");
+    // New replies are unread, one at a time.
+    const inbox = await api("inbox");
+    const mine = inbox.filter((i: { q: string }) => i.q === key);
+    expect(mine.map((i: { seen: number }) => i.seen)).toEqual([0, 0, 0]);
+    const next = await api("inbox", { posts: [mine[0].id], seen: true });
+    const unread = (all: { seen: number }[]) => all.filter((i) => !i.seen);
+    expect(unread(next)).toHaveLength(unread(inbox).length - 1);
+  }, 10_000);
+  it("can be told to stop, and to moderate", async () => {
+    await api("settings", { answering: ["tomas"] });
+    await api("settings", { moderation: { voice: "ines", auto: false } });
+    expect(await api("account")).toMatchObject({
+      ...{ answering: ["tomas"], moderator: "ines" },
+    });
+    const q = await settled(await api("q/sqlite-locked/moderate", {}));
+    expect(q.voters).toEqual(["Ines"]);
+  }, 10_000);
+});
 describe("demo archive", () => {
   const find = async (term: string) =>
     (await api("archive?term=" + encodeURIComponent(term))).items.map(

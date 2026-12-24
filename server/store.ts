@@ -37,6 +37,11 @@ import {
 } from "../contracts/journey.ts";
 import type { z } from "zod";
 import type { Happening } from "../contracts/timeline.ts";
+import {
+  moderatorOf,
+  type Message,
+  type Portrait,
+} from "../contracts/roles.ts";
 import { keywords, parseQuery, type State } from "../contracts/query.ts";
 import {
   blank,
@@ -45,6 +50,7 @@ import {
   type Thread,
   type Draft,
   type Following,
+  type Profile,
   type Similar,
   type Site,
 } from "../contracts/index.ts";
@@ -92,9 +98,9 @@ export function store(dir: string) {
     return file;
   }
   const schema = row("pragma user_version").user_version;
-  check(schema <= 12);
+  check(schema <= 13);
   // One copy from before the upgrade, however many steps it takes.
-  if (schema && schema < 12) backup();
+  if (schema && schema < 13) backup();
   if (!schema) {
     if (row("select count(*) n from sqlite_master").n) backup();
     tx(() =>
@@ -161,6 +167,11 @@ export function store(dir: string) {
   if (schema < 12) {
     tx(() =>
       db.exec(readFileSync(new URL("./012.sql", import.meta.url), "utf8")),
+    );
+  }
+  if (schema < 13) {
+    tx(() =>
+      db.exec(readFileSync(new URL("./013.sql", import.meta.url), "utf8")),
     );
   }
   const orm = drizzle(async (sql, params) => {
@@ -395,6 +406,40 @@ export function store(dir: string) {
     voice: setting("moderation.voice"),
     auto: setting("moderation.auto") === "1",
   });
+  /** Before there was a list, one active voice did everything. */
+  function answering(): string[] {
+    const saved = setting("answering");
+    const ids: string[] = saved
+      ? JSON.parse(saved)
+      : [row("SELECT active FROM preferences")["active"]];
+    return ids.filter((id) =>
+      one("SELECT 1 FROM profiles WHERE id=? AND model<>''", id),
+    );
+  }
+  const voices = () =>
+    all("SELECT * FROM profiles ORDER BY rowid") as Profile[];
+  /** There is always one, because Practice cannot be removed. */
+  const moderator = () =>
+    moderatorOf(voices(), moderation().voice, answering())!;
+  /** The seed is made once, so the pattern stays the same. */
+  function portrait(): Portrait {
+    let seed = setting("portrait.seed");
+    if (!seed) put("portrait.seed", (seed = randomUUID()));
+    return { seed, image: setting("portrait.image") };
+  }
+  /** Drops the picture that the new one replaces. */
+  function setPortrait({ seed, image }: Portrait) {
+    const old = setting("portrait.image");
+    put("portrait.seed", seed);
+    put("portrait.image", image);
+    if (old && old !== image)
+      run("DELETE FROM images WHERE id=?", old.replace("/images/", ""));
+  }
+  /** Replies from voices, newest first. */
+  const inbox = () =>
+    all(
+      "SELECT p.rowid seq,p.id,p.q,substr(p.body,1,400) body,p.author,p.bot,p.type,p.created,p.seen,json_extract(draft,'$.title') title,site FROM posts p JOIN questions ON questions.id=p.q WHERE p.run IS NOT NULL AND p.deleted IS NULL AND questions.deleted IS NULL ORDER BY p.rowid DESC",
+    ) as Message[];
   const put = (key: string, value: string) =>
     value
       ? run(
@@ -962,6 +1007,12 @@ export function store(dir: string) {
     setting,
     person,
     moderation,
+    answering,
+    voices,
+    moderator,
+    portrait,
+    setPortrait,
+    inbox,
     canonical,
     live,
     merge,

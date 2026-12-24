@@ -47,7 +47,7 @@ async function write(title: string, site: "main" | "meta") {
   await send("new", { key: q, site });
   const draft = { ...blank, pointer: "P", title, tags: [site + "-tag"] };
   await send(`q/${q}/save`, { version: 1, draft });
-  await send(`q/${q}/submit`, { version: 2, asking: true });
+  await send(`q/${q}/submit`, { version: 2, asking: [pat] });
   return q;
 }
 const turn = async (q: string) => {

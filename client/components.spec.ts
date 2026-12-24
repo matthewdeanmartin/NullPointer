@@ -9,6 +9,7 @@ import {
   type Thread,
 } from "../contracts/index.ts";
 import { noClosing, noPeers, usualLimits } from "../contracts/review.ts";
+import { pattern, robot } from "./avatar";
 import { compare } from "./changes";
 import { Peers } from "./peers";
 import { Review } from "./review";
@@ -211,6 +212,16 @@ describe("review", () => {
     ]);
   });
 });
+describe("pictures", () => {
+  it("are always the same for the same name, and never empty", () => {
+    expect(robot("claude")).toEqual(robot("claude"));
+    const known = ["claude", "codex", "ollama", "practice"].map((id) =>
+      JSON.stringify(robot(id)),
+    );
+    expect(new Set(known).size).toBe(4);
+    for (let i = 0; i < 300; i++) expect(pattern("p" + i).d).not.toBe("");
+  });
+});
 describe("snippets", () => {
   @Component({
     selector: "np-host",
@@ -254,7 +265,7 @@ describe("the list and the thread", () => {
     const following = { watched: ["css"], ignored: ["git"] };
     serve({
       account: {
-        ...{ profiles: [simulator], active: "practice", inbox: [], read: 0 },
+        ...{ profiles: [simulator], answering: ["practice"], inbox: [] },
         ...{ stats: {}, reputation: {}, tagged: {} },
         badges: { mine: {}, voices: {} },
       },

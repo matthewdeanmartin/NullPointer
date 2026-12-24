@@ -11,7 +11,7 @@
     "node": ">=26.13.1 <27"
   },
   "scripts": {
-    "build": "npm run types && ng build",
+    "build": "npm run types && node server/build.ts",
     "start": "node server/start.ts",
     "local": "node server/local.ts install",
     "local:status": "node server/local.ts status",

@@ -48,6 +48,8 @@ it("upgrades an existing profile without losing users or the active choice", () 
     expect(s.one("SELECT * FROM profiles WHERE id='openrouter'")).toMatchObject(
       { model: "openai/gpt-6-luna", route: "openai" },
     );
+    // One voice did everything then, so it is the one that answers now.
+    expect(s.answering()).toEqual([pat]);
     // Someone already used the name, so the built-in entry takes another.
     expect(s.one("SELECT name FROM profiles WHERE id='claude'")!.name).toBe(
       "Claude (installed app)",

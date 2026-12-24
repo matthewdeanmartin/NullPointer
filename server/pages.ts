@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import {
   cpSync,
   mkdirSync,
@@ -7,9 +6,10 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { createRequire } from "node:module";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { buildPages } from "./build.ts";
+import { commit } from "./commit.ts";
 import { buildSite, writeFiles } from "./site.ts";
 
 /**
@@ -37,6 +37,25 @@ const day = (date: string) =>
   new Date(date + "T00:00:00Z").toLocaleDateString("en-US", {
     ...({ dateStyle: "long", timeZone: "UTC" } as const),
   });
+const repo = "https://github.com/matthewdeanmartin/NullPointer";
+const built = commit();
+/** The same links as client/footer.ts. Pages sit at different depths. */
+const footer = (up: string) => `<footer>
+      <p>
+        <a href="${repo}">GitHub</a> ·
+        <a href="${repo}/actions">GitHub Actions</a> ·
+        ${built ? `<a href="${repo}/commit/${built.replace("+", "")}">Commit <code>${built}</code></a> ·` : ""}
+        <a href="${up}ai/">AI credits</a> ·
+        <a href="${up}colophon/">Colophon and picture credits</a> ·
+        <a href="${repo}/blob/main/SECURITY.md">Security</a> ·
+        <a href="${repo}/blob/main/LICENSE">MIT license</a>
+      </p>
+      <p>
+        An independent project, not affiliated with or endorsed by Anthropic,
+        OpenAI, OpenRouter, Ollama or any question site. Their names appear only
+        to say what it works with.
+      </p>
+    </footer>`;
 const blanks: Record<string, string> = {
   BASE: base,
   HUMANS: credits.humans
@@ -75,7 +94,17 @@ for (const name of readdirSync(join(root, "product"))) {
       join(out, page),
       readFileSync(from, "utf8").replace(
         /\{\{(\w+)\}\}/g,
-        (all, key: string) => blanks[key] ?? all,
+        (all, key: string) =>
+          key === "FOOTER"
+            ? footer(
+                name === "index.html"
+                  ? ""
+                  : // Shown at any address that does not exist.
+                    name === "404.html"
+                    ? base
+                    : "../",
+              )
+            : (blanks[key] ?? all),
       ),
     );
   } else if (name.endsWith(".txt"))
@@ -104,14 +133,9 @@ const fixtures = JSON.parse(
   readFileSync(join(root, "fixtures/demo.json"), "utf8"),
 );
 writeFiles(join(out, "archive"), buildSite(fixtures, base + "archive/", true));
-const ng = createRequire(import.meta.url).resolve("@angular/cli/bin/ng.js");
-execFileSync(
-  process.execPath,
-  [
-    ...[ng, "build", "--configuration", "demo"],
-    ...["--base-href", new URL(base).pathname + "demo/"],
-  ],
-  { cwd: root, stdio: "inherit" },
+buildPages(
+  ...["--configuration", "demo"],
+  ...["--base-href", new URL(base).pathname + "demo/"],
 );
 cpSync(join(root, "dist/demo-app/browser"), join(out, "demo"), {
   recursive: true,

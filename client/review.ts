@@ -189,7 +189,7 @@ export class Review {
   problem = signal("");
   attempt = "";
   who = "";
-  // The demo's only voice never judges anything.
+  // The demo's voices never judge anything.
   graders = computed(() => (demo ? [] : this.voices().filter((p) => p.model)));
   solutions = computed(() => {
     const q = this.question()!;

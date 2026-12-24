@@ -6,8 +6,8 @@ import type {
   Suggestion,
   Thread,
 } from "../contracts/index.ts";
-import { api } from "./api";
 import { Changes } from "./changes";
+import { load, save, settings } from "./settings";
 import { translate } from "./translations";
 
 const fields = [
@@ -94,7 +94,7 @@ export class SuggestedEdit {
           [ngModel]="s.moderation.voice"
           (ngModelChange)="save({ voice: $event })"
         >
-          <option value="">{{ t("Whoever is active") }}</option>
+          <option value="">{{ t("Chosen automatically") }}</option>
           @for (p of voices(); track p.id) {
             @if (p.model) {
               <option [value]="p.id">{{ p.name }}</option>
@@ -116,21 +116,16 @@ export class SuggestedEdit {
 export class Moderation {
   lang = input("en");
   voices = input<Profile[]>([]);
-  settings = signal<Settings | null>(null);
+  settings = settings;
   message = signal("");
   t = (key: string) => (key ? translate(key, this.lang()) : "");
   constructor() {
-    void api<Settings>("settings")
-      .then((s) => this.settings.set(s))
-      .catch(() => {});
+    void load().catch(() => {});
   }
   async save(change: Partial<Settings["moderation"]>) {
-    const moderation = { ...this.settings()!.moderation, ...change };
-    try {
-      this.settings.set(await api<Settings>("settings", { moderation }));
-      this.message.set("Saved");
-    } catch {
-      this.message.set("Could not save");
-    }
+    const ok = await save({
+      moderation: { ...settings()!.moderation, ...change },
+    });
+    this.message.set(ok ? "Saved" : "Could not save");
   }
 }

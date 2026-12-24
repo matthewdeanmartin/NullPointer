@@ -80,8 +80,10 @@ test("connect an app from the home page and choose its effort", async ({
   await expect(page.getByText("Signed in", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Model ID")).toHaveValue("sonnet");
   await page.getByLabel("Effort").selectOption("low");
-  await page.getByRole("button", { name: "Save & activate" }).click();
-  await expect(page.locator("select.mode")).toHaveValue("claude");
+  await page.getByRole("button", { name: "Save voice" }).click();
+  const answers = (name: string) =>
+    page.getByRole("checkbox", { name: "Answers: " + name, exact: true });
+  await expect(answers("Claude")).toBeChecked();
   await page.reload();
   await expect(page.getByLabel("Effort")).toHaveValue("low");
   await page.getByRole("link", { name: "Voices", exact: true }).click();
@@ -89,6 +91,8 @@ test("connect an app from the home page and choose its effort", async ({
   await expect(page.getByRole("link", { name: "Connect Claude" })).toHaveCount(
     0,
   );
-  await page.locator("select.mode").selectOption("practice");
-  await expect(page.locator("select.mode")).toHaveValue("practice");
+  await answers("Practice").check();
+  await answers("Claude").uncheck();
+  await expect(page.locator("np-roles").getByText("Saved")).toBeVisible();
+  await page.waitForLoadState("networkidle");
 });

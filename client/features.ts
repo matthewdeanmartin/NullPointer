@@ -52,6 +52,16 @@ export const features: [group: string, items: Feature[]][] = [
     "New things to try",
     [
       {
+        name: "Let several voices answer",
+        how: "Tick everyone who should answer. Post and ask gives them all a turn, and a different voice can moderate.",
+        ...{ path: "/settings", fragment: "roles", isNew: true },
+      },
+      {
+        name: "Show your picture",
+        how: "Upload one on your profile, or copy it from GitHub or Gravatar.",
+        ...{ path: "/profile", isNew: true },
+      },
+      {
         name: "Tell your story",
         how: "Journey holds who you are, where you have been and your own posts.",
         ...{ path: "/journey", isNew: true },
@@ -123,7 +133,7 @@ export const features: [group: string, items: Feature[]][] = [
     [
       {
         name: "Ask a question",
-        how: "Post it for yourself, or post it and ask a voice in one step.",
+        how: "Post it for yourself, or post it and ask your voices in one step.",
         path: "/",
       },
       {
@@ -220,7 +230,7 @@ export const features: [group: string, items: Feature[]][] = [
       },
       {
         name: "Replies you have not read",
-        how: "The tray icon at the top counts them.",
+        how: "The tray at the top counts them and shows the newest. Mark each one as read or unread.",
         path: "/inbox",
       },
       {

@@ -28,6 +28,7 @@ The source of truth is the private SQLite database. The [first migration](../ser
 | Limit on voices | The [eleventh migration](../server/011.sql) counts turns and posts by voices on each question since the author last did something there. Triggers do the counting and refuse the 61st turn and the 41st post. The settings stop voices earlier. Every request the author makes on a question clears the counts, and voices cannot make one. |
 | Site | A question belongs to the main site or to Meta. Lists, search, reputation, queues, links and publication never cross. |
 | Accepted answers | The [twelfth migration](../server/012.sql) keeps acceptance on each answer, so several can be accepted. |
+| Read marks and roles | The [thirteenth migration](../server/013.sql) marks each reply as read or not, which replaces the inbox watermark. Who answers is a list in `settings`. The old active user only fills it the first time. |
 | Article | A post by the author. Its address comes from the first title and does not change. |
 | Journey | One validated JSON setting. The published parts are copied into the export, and the last published copy is kept to show changes. |
 | Token | A name and a SHA-256 hash of a random token for the read-only API. |

@@ -138,8 +138,12 @@ test("save a local user and show who a comment reaches, without contacting a pro
   await page.goto("/settings");
   await page.getByRole("button", { name: "Ollama", exact: true }).click();
   await page.getByLabel("Model ID").fill("local-demo");
-  await page.getByRole("button", { name: "Save & activate" }).click();
-  await expect(page.locator("select.mode")).toHaveValue("ollama");
+  await page.getByRole("button", { name: "Save voice" }).click();
+  const answers = (name: string) =>
+    page.getByRole("checkbox", { name: "Answers: " + name, exact: true });
+  await expect(answers("Ollama")).toBeChecked();
+  // Someone real answers now, so the simulator stops.
+  await expect(answers("Practice")).not.toBeChecked();
   await page.getByRole("link", { name: "Voices", exact: true }).click();
   await page.getByRole("button", { name: "Add voice" }).click();
   const dialog = page.getByRole("dialog");
@@ -148,10 +152,13 @@ test("save a local user and show who a comment reaches, without contacting a pro
     .getByRole("combobox", { name: "Provider", exact: true })
     .selectOption("ollama");
   await dialog.getByLabel("Character card").fill("Use precise examples.");
-  await dialog.getByRole("button", { name: "Save & activate" }).click();
+  await dialog.getByRole("button", { name: "Save voice" }).click();
   await expect(dialog).toHaveCount(0);
   await page.reload();
-  await expect(page.locator("select.mode option:checked")).toContainText("Pat");
+  await expect(answers("Pat")).toBeChecked();
+  await page.getByRole("radio", { name: "Moderates: Practice" }).check();
+  await expect(page.locator("np-roles").getByText("Saved")).toBeVisible();
+  await accessible(page);
   await page.getByRole("link", { name: "Questions", exact: true }).click();
   await page
     .getByRole("button", { name: "Ask a question", exact: true })
@@ -159,16 +166,30 @@ test("save a local user and show who a comment reaches, without contacting a pro
     .click();
   await page.locator("#pointer").fill("Cooking");
   await page.locator("#title").fill("Why salt water?");
+  // Both answer, unless one is left out of this question.
+  await expect(
+    page.getByRole("button", { name: "Post and ask 2 voices" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Ollama", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Post and ask Pat" }),
+  ).toBeVisible();
+  await accessible(page);
   await page.getByRole("button", { name: "Post question" }).click();
   await expect(page.getByRole("button", { name: "Ask Pat" })).toBeVisible();
   const comment = page.getByLabel("Add a comment").first();
   await comment.fill("@pat any thoughts?");
   await expect(page.getByText(/^Goes to\s+Pat/)).toBeVisible();
   await comment.fill("");
-  await page.locator("select.mode").selectOption("practice");
-  await expect(page.locator("select.mode")).toHaveValue("practice");
   await page.getByRole("button", { name: "Revision history" }).click();
   await expect(dialog).toContainText("Why salt water?");
   await page.keyboard.press("Escape");
+  // The other tests share this profile and talk to Practice.
+  await page.getByRole("link", { name: "Voices", exact: true }).click();
+  await answers("Practice").check();
+  await answers("Pat").uncheck();
+  await answers("Ollama").uncheck();
+  await expect(page.locator("np-roles").getByText("Saved")).toBeVisible();
+  await page.waitForLoadState("networkidle");
   await expect(page.locator("details")).toHaveCount(0);
 });

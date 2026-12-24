@@ -68,7 +68,7 @@ async function write(title: string, submit = true) {
   const q = randomUUID();
   await send("new", { key: q });
   await save(q, 1, title);
-  if (submit) await send(`q/${q}/submit`, { version: 2, asking: true });
+  if (submit) await send(`q/${q}/submit`, { version: 2, asking: [pat] });
   return q;
 }
 const save = (q: string, version: number, title: string) =>

@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { extras, journey, type Journey } from "./journey.ts";
+import type { CliName } from "./clis.ts";
 import { person, type Person } from "./person.ts";
+import { answeringSchema, portrait, type Portrait } from "./roles.ts";
 import {
   closingSettings,
   limitSettings,
@@ -11,6 +13,7 @@ import {
   type QuestionReason,
   type Scores,
 } from "./review.ts";
+export { clis, isCli, type CliName } from "./clis.ts";
 export const kinds = ["general", "debugging", "concept", "comparison"] as const;
 export const filters = [
   "all",
@@ -55,10 +58,6 @@ export const providers = [
   "codex",
 ] as const;
 export type Provider = (typeof providers)[number];
-export const clis = ["claude", "codex"] as const;
-export type CliName = (typeof clis)[number];
-export const isCli = (p: string): p is CliName =>
-  (clis as readonly string[]).includes(p);
 /** An installed vendor app. Deliberately holds no account details. */
 export interface Cli {
   id: CliName;
@@ -99,7 +98,7 @@ export const closeReasons = [
 export type CloseReason = (typeof closeReasons)[number];
 export type PromptName = (typeof promptNames)[number];
 /** Must match between page and server. Raise it with each change to the API. */
-export const apiVersion = 13;
+export const apiVersion = 14;
 export const efforts = ["", "low", "medium", "high"] as const;
 const path = z.string().trim().max(1000);
 const names = z.array(tagName).max(500);
@@ -107,6 +106,9 @@ export const settings = z.strictObject({
   autodetect: z.boolean().optional(),
   about: z.string().trim().max(4000).optional(),
   person: person.optional(),
+  /** Voices that all get a turn when the author posts and asks. */
+  answering: answeringSchema.optional(),
+  portrait: portrait.optional(),
   moderation: z
     .strictObject({ voice: z.string().max(60), auto: z.boolean() })
     .optional(),
@@ -137,7 +139,9 @@ export interface Settings {
   defaults: Record<PromptName, string>;
   about: string;
   person: Person;
-  /** An empty voice means whichever one is active. */
+  answering: string[];
+  portrait: Portrait;
+  /** An empty voice leaves the choice to moderatorOf. */
   moderation: { voice: string; auto: boolean };
   peer: PeerSettings;
   closing: ClosingSettings;

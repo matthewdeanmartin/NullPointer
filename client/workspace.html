@@ -25,36 +25,24 @@
         </svg>
       </button>
     </form>
-    <select
-      class="mode"
-      [class.live]="provider!=='practice'"
-      [attr.aria-label]="t('Active mode')"
-      (change)="switchMode($event)"
+    <a routerLink="/profile" class="icon me" [title]="t('Your profile')"
+      ><np-avatar [size]="28" [hat]="hatOf(null)?.shape" [lang]="lang" /><span
+        ><span class="sr">{{t('Profile')}}: </span
+        >{{reputationOf(null).toLocaleString(lang)}}<span class="sr">
+          {{t('reputation')}},
+        </span></span
+      ><span class="earned"
+        ><span aria-hidden="true">✦ </span>{{earned}}<span class="sr">
+          {{t('badges')}}</span
+        ></span
+      ></a
     >
-      @for(p of profiles;track p.id){
-      <option [selected]="active.id===p.id" [value]="p.id">
-        {{mode(p)}}{{p.model?'':' · '+t('Set up')}}
-      </option>
-      }
-    </select>
-    <a
-      routerLink="/profile"
-      class="icon"
-      [title]="t('Profile')"
-      [attr.aria-label]="t('Profile')"
-      ><svg viewBox="0 0 24 24" aria-hidden="true">
-        <circle cx="12" cy="8" r="4.500" />
-        <path d="M4 21a8 8 0 0 1 16 0" /></svg
-    ></a>
-    <a
-      routerLink="/inbox"
-      class="icon"
-      [title]="t('Inbox')"
-      [attr.aria-label]="t('Inbox')+' '+unread"
-      ><svg viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M2 15 6 4h12l4 11v5H2z M2 14h6l1 3h6l1-3h6" /></svg
-      >@if(unread){<b>{{unread}}</b>}</a
-    >
+    <np-inbox
+      [messages]="inbox"
+      [lang]="lang"
+      (mark)="mark($event)"
+      (all)="markAll()"
+    />
     <a
       routerLink="/settings"
       class="icon"
@@ -94,7 +82,7 @@
     } @if(demo){
     <div class="demoBar row">
       <span class="grow"
-        >{{t('This is a demo. Socrates is a script that only asks questions, and
+        >{{t('This is a demo. The voices are short scripts, not AI models, and
         nothing you type leaves this browser.')}}</span
       >
       <button class="link" (click)="reset()">{{t('Start over')}}</button>
@@ -258,11 +246,39 @@
           [ngModelOptions]="{standalone:true}"
           [placeholder]="t('Share what you worked out. It is posted together with the question.')"
         />
-        }}
+        }} @if(answerers.length>1){
+        <fieldset class="bare asked">
+          <legend>{{t('Who gets asked')}}</legend>
+          <div class="row">
+            @for(p of answerers;track p.id){<button
+              type="button"
+              class="chip"
+              [attr.aria-pressed]="!skipped.includes(p.id)"
+              (click)="toggle(skipped,p.id)"
+            >
+              <np-avatar [bot]="p.id" [size]="22" /> {{p.name}}</button
+            >}
+          </div>
+          <small
+            >{{t('They answer at once, each without seeing the others.')}}
+            <a routerLink="/users">{{t('Change who answers')}}</a></small
+          >
+        </fieldset>
+        }@else if(!answerers.length){
+        <small
+          >{{t('No voice answers new questions yet.')}}
+          <a routerLink="/users">{{t('Change who answers')}}</a></small
+        >
+        }
         <div class="row">
-          <button type="button" class="primary" (click)="ask()">
-            {{t('Post and ask')}} {{active.name}}
-          </button>
+          @if(chosen.length){<button
+            type="button"
+            class="primary"
+            (click)="ask(...chosen)"
+          >
+            {{t('Post and ask')}}
+            {{chosen.length===1?chosen[0]?.name:chosen.length+' '+t('voices')}}</button
+          >}
           <button>{{t('Post question')}}</button>
           <div class="grow"></div>
           <button type="button" class="link" (click)="remove()">
@@ -396,11 +412,13 @@
           @for(p of answers;track p.id){
           <article class="card" [id]="p.id" [class.accepted]="!!p.accepted">
             <div class="row">
-              @if(hatOf(p.bot);as hat){<np-hat
-                [shape]="hat.shape"
-                [name]="hat.name"
+              <np-avatar
+                [bot]="p.bot"
+                [size]="36"
+                [hat]="hatOf(p.bot)?.shape"
+                [hatName]="hatOf(p.bot)?.name??''"
                 [lang]="lang"
-              />}<strong>{{p.run?p.author:t('You')}}</strong
+              /><strong>{{p.run?p.author:t('You')}}</strong
               ><small [title]="t('reputation')"
                 >{{reputationOf(p.bot)}}<span class="sr">
                   {{t('reputation')}}</span
@@ -516,8 +534,8 @@
             <h2>{{t('Who can help')}}</h2>
             @for(p of helpers;track p.id){
             <div class="row helper">
+              <np-avatar [bot]="p.id" [hat]="hatOf(p.id)?.shape" />
               <div class="grow">
-                @if(hatOf(p.id);as hat){<np-hat [shape]="hat.shape" />}
                 <b>{{p.name}}</b><br /><small
                   >{{working(p.id)?t('Reading the thread…'):p.model||t('Not
                   configured')}}</small
@@ -531,7 +549,7 @@
               @if(working(p.id);as r){<button (click)="cancel(r.key)">
                 {{t('Stop')}}</button
               >}@else{<button
-                [class.primary]="p.id===active.id"
+                [class.primary]="answering.includes(p.id)"
                 [attr.aria-label]="t(p.model?'Ask':'Set up')+' '+p.name"
                 (click)="ask(p)"
               >
@@ -662,6 +680,7 @@
       <div class="comments">
         @for(c of posts('comment',parent);track c.id){
         <div class="event" [id]="c.id">
+          <np-avatar [bot]="c.bot" [size]="22" [hat]="hatOf(c.bot)?.shape" />
           <small
             >{{c.run?c.author:t('You')}} · {{date(c.created)}} ·
             {{t('Revision')}} {{c.version}}</small
@@ -796,7 +815,7 @@
     } @case('review'){<np-review
       [lang]="lang"
       [voices]="profiles"
-      [active]="active.id"
+      [active]="lead.id"
     />} @case('journey'){<np-journey [lang]="lang" />}
     @case('glossary'){<np-glossary [lang]="lang" />} @case('hats'){<np-hats
       [lang]="lang"
@@ -808,7 +827,7 @@
     <div class="row">
       <h1>{{t('Voices')}}</h1>
       <div class="grow"></div>
-      <button class="primary" (click)="configure(profiles[1]??active,true)">
+      <button class="primary" (click)="configure(profiles[1]??lead,true)">
         {{t('Add voice')}}
       </button>
     </div>
@@ -816,14 +835,19 @@
       {{t('Give a model a name and a character card. Its instructions are
       included in each request you preview.')}}
     </p>
+    <h2 id="roles">{{t('Who does what')}}</h2>
+    <np-roles [lang]="lang" [voices]="profiles" (changed)="recount()" />
+    <h2>{{t('Everyone here')}}</h2>
     <div class="tiles">
       <article class="tile">
         <h2>
-          @if(hatOf(null);as hat){<np-hat
-            [shape]="hat.shape"
-            [name]="hat.name"
+          <np-avatar
+            [size]="44"
+            [hat]="hatOf(null)?.shape"
+            [hatName]="hatOf(null)?.name??''"
             [lang]="lang"
-          />} <a routerLink="/profile">{{t('You')}}</a>
+          />
+          <a routerLink="/profile">{{t('You')}}</a>
         </h2>
         <p>
           {{reputationOf(null)}} {{t('reputation')}} · {{earned}}
@@ -833,11 +857,14 @@
       @for(p of profiles;track p.id){
       <article class="tile">
         <h2>
-          @if(hatOf(p.id);as hat){<np-hat
-            [shape]="hat.shape"
-            [name]="hat.name"
+          <np-avatar
+            [bot]="p.id"
+            [size]="44"
+            [hat]="hatOf(p.id)?.shape"
+            [hatName]="hatOf(p.id)?.name??''"
             [lang]="lang"
-          />} {{p.name}}
+          />
+          {{p.name}}
         </h2>
         <small
           >{{providerName(p.provider)}} · {{p.model||t('Not configured')}}
@@ -859,10 +886,8 @@
           voice')}}
         </p>
         <div class="row">
-          @if(p.id===active.id){<span class="pill">✓ {{t('Active')}}</span
-          >}@else if(p.model){<button (click)="select(p.id)">
-            {{t('Use')}}</button
-          >} @if(p.provider!=='practice'){<button (click)="configure(p)">
+          @for(job of jobs(p);track job){<span class="pill">{{t(job)}}</span>}
+          @if(p.provider!=='practice'){<button (click)="configure(p)">
             {{t(p.model?'Edit':'Set up')}}
           </button>
           <button class="link" (click)="configure(p,true)">
@@ -876,6 +901,8 @@
     <h1>{{t('Settings')}}</h1>
     <div class="grid">
       <div class="stack">
+        <h2 id="roles">{{t('Who does what')}}</h2>
+        <np-roles [lang]="lang" [voices]="profiles" (changed)="recount()" />
         <h2 id="models">{{t('Models')}}</h2>
         <div class="segments">
           @for(p of builtIn;track p.id){<button
@@ -923,14 +950,10 @@
       </div>
       <aside>
         <section>
-          <h2>{{t('Active mode')}}</h2>
-          <p>{{mode(active)}} · {{model}}</p>
-          @if(provider!=='practice'){<button (click)="select('practice')">
-            {{t('Use practice mode')}}</button
-          >}
+          <h2>{{t('Voices')}}</h2>
           <p>
             <a routerLink="/users"
-              >{{t('Voices')}} · {{t('Character cards')}}</a
+              >{{t('Everyone here')}} · {{t('Character cards')}}</a
             >
           </p>
         </section>
@@ -1104,40 +1127,56 @@
       {{t('Approve and export locally')}}
     </button>
     }} @case('profile'){
-    <h1>{{t('Your profile')}}</h1>
-    <np-person [lang]="lang" />
-    <h2>
-      {{reputationOf(null)}} {{t('reputation')}} · {{earned}} {{t('badges')}}
-    </h2>
-    <p>
-      {{t('You earn 5 per posted question, 10 per answer you write, 15 per
-      verified question and 10 for each voice that votes for a question. Your
-      votes on your own posts earn nothing. Bounties are paid from this.')}}
-    </p>
-    <p>
-      {{t('Voices earn 10 when you vote an answer up, lose 2 when you vote one
-      down, and earn 15 when you accept one. What happened counts most: 25 when
-      an answer worked, 5 when it partly worked and minus 10 when it failed.
-      Closing an answer takes back what it earned.')}}
-    </p>
-    @for(b of badges;track b[0]){
-    <p>
-      <span [class.gold]="b[1]">●</span> {{t(b[0])}} · {{b[1]}}
-      {{t(b[1]?'Earned':'Not earned')}}<br /><small>{{t(b[2])}}</small>
-    </p>
-    } } @case('inbox'){
+    <np-person [lang]="lang"
+      ><p standing class="standing">
+        <b>{{reputationOf(null).toLocaleString(lang)}}</b> {{t('reputation')}} ·
+        <b>{{earned}}</b> {{t('badges')}}
+      </p></np-person
+    >
+    <h2>{{t('Badges')}}</h2>
+    @if(earned){
+    <ul class="tiles plain">
+      @for(b of badges;track b[0]){@if(b[1]){
+      <li class="badge">
+        <b
+          ><span class="gold" aria-hidden="true">✦</span> {{t(b[0])}}
+          {{b[1]>1?'×'+b[1]:''}}</b
+        ><br /><small>{{t(b[2])}}</small>
+      </li>
+      }}
+    </ul>
+    }@else{
+    <p>{{t('None yet. Ask, answer and try things out.')}}</p>
+    }
+    <details>
+      <summary>{{t('Badges you can still earn')}}</summary>
+      @for(b of badges;track b[0]){@if(!b[1]){
+      <p>{{t(b[0])}}<br /><small>{{t(b[2])}}</small></p>
+      }}
+    </details>
+    <details>
+      <summary>{{t('How reputation works')}}</summary>
+      <p>
+        {{t('You earn 5 per posted question, 10 per answer you write, 15 per
+        verified question and 10 for each voice that votes for a question. Your
+        votes on your own posts earn nothing. Bounties are paid from this.')}}
+      </p>
+      <p>
+        {{t('Voices earn 10 when you vote an answer up, lose 2 when you vote one
+        down, and earn 15 when you accept one. What happened counts most: 25
+        when an answer worked, 5 when it partly worked and minus 10 when it
+        failed. Closing an answer takes back what it earned.')}}
+      </p>
+    </details>
+    } @case('inbox'){
     <div class="row">
       <h1>{{t('Inbox')}}</h1>
-      <button (click)="markRead()" [disabled]="!unread">
+      <button (click)="markAll()" [disabled]="!unread">
         {{t('Mark all read')}}
       </button>
     </div>
     @for(i of inbox;track i.id){
-    <article class="event">
-      <small>{{i.seq>read?'● ':''}}{{i.author}} · {{date(i.created)}}</small>
-      <h2><a [routerLink]="['/q',i.q]" [fragment]="i.id">{{i.title}}</a></h2>
-      <p>{{i.body.slice(0,200)}}</p>
-    </article>
+    <np-message [i]="i" [lang]="lang" (mark)="mark($event)" />
     }@empty{
     <p>{{t('No model replies yet.')}}</p>
     } } @default{
@@ -1388,10 +1427,7 @@
         <section>
           <h2>{{t('Inbox')}}</h2>
           @for(i of nearby;track i.id){
-          <p>
-            <a [routerLink]="['/q',i.q]" [fragment]="i.id">{{i.title}}</a
-            ><br /><small>{{i.author}}</small>
-          </p>
+          <np-message [i]="i" [lang]="lang" (mark)="mark($event)" />
           }@empty{<small>{{t('No model replies yet.')}}</small>}
         </section>
       </aside>
@@ -1403,7 +1439,7 @@
       }
     </datalist>
     <ng-template #connect>
-      @if(provider==='practice'&&!demo){
+      @if(pretending&&!demo){
       <section class="connect">
         <h2>{{t('Get real answers')}}</h2>
         <p>
@@ -1518,13 +1554,17 @@
           >{{t('The character card goes to the provider with every
           request.')}}</small
         >
+        <label
+          ><input type="checkbox" [(ngModel)]="joins" /> {{t('Answers my new
+          questions')}}</label
+        >
         <div>
           <button
             class="primary"
             (click)="saveProfile()"
             [disabled]="!config.name.trim()||!config.model.trim()"
           >
-            {{t('Save & activate')}}
+            {{t('Save voice')}}
           </button>
         </div>
       </div>
@@ -1567,7 +1607,7 @@
       <div class="stack inset">
         <p>
           {{t('Each one answers without seeing the others, so agreement means
-          more. Choose two to five.')}}
+          more. Choose two or more.')}}
         </p>
         @for(p of ready;track p.id){<label
           ><input
@@ -1580,7 +1620,7 @@
         <div>
           <button
             class="primary"
-            [disabled]="panelVoices.length<2||panelVoices.length>5"
+            [disabled]="panelVoices.length<2||panelVoices.length>mostVoices"
             (click)="askSeveral()"
           >
             {{t('Ask')}} ({{panelVoices.length}})
@@ -1875,3 +1915,4 @@
     </dialog>
   </main>
 </div>
+<np-footer [lang]="lang" />

@@ -15,6 +15,10 @@ for (const [name, thread, width, height, hide] of [
     colorScheme: "light",
     deviceScaleFactor: 1.5,
   });
+  // The same look in December as in the rest of the year.
+  await page.addInitScript(() => {
+    localStorage.setItem("look", "off");
+  });
   await page.goto(site + thread);
   await page.locator("#heading").waitFor();
   await page.addStyleTag({

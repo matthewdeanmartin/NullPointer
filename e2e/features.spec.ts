@@ -214,17 +214,22 @@ test("moving between pages is announced, and fits a narrow screen", async ({
   for (const [name, title] of [
     ["Tags", "Tags"],
     ["Review", "Review"],
-    ["Profile", "Your profile"],
-    [/^Inbox/, "Inbox"],
+    [/^Profile: \d+ reputation, \d+ badges/, "Your profile"],
+    [/^See all/, "Inbox"],
     ["Settings", "Settings"],
   ] as const) {
+    if (title === "Inbox")
+      await page.getByRole("button", { name: /^Inbox/ }).click();
     await page.getByRole("link", { name, exact: true }).first().click();
     await expect(page.locator("h1")).toBeFocused();
     await expect(page.locator("h1")).toHaveText(title);
     await expect(page).toHaveTitle(title + " · NullPointer");
   }
   await page.setViewportSize({ width: 320, height: 700 });
-  for (const path of ["", "tags", "review", "users", "help", "settings"]) {
+  for (const path of [
+    ...["", "tags", "review", "users", "help", "settings", "profile"],
+    "inbox",
+  ]) {
     await page.goto("/" + path);
     await expect(page.locator("h1")).toBeVisible();
     expect(
@@ -319,12 +324,33 @@ test("find a feature from Help and follow it", async ({ page }) => {
   await expect(
     page.getByRole("button", { name: "Codex", exact: true }),
   ).toHaveAttribute("aria-pressed", "true");
-  await page.getByRole("link", { name: "Profile", exact: true }).click();
+  await page.getByRole("link", { name: /^Profile/ }).click();
+  // Made to be read, so there is nothing to type in until asked.
+  await expect(page.locator("main input, main textarea")).toHaveCount(0);
+  await page.getByRole("button", { name: "Edit profile" }).click();
   await page.getByLabel("About you").fill("Debian, Python 3.12");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("Saved", { exact: true }).last()).toBeVisible();
   await page.reload();
-  await expect(page.getByLabel("About you")).toHaveValue("Debian, Python 3.12");
+  await expect(page.getByText("Debian, Python 3.12")).toBeVisible();
+  await page.getByRole("button", { name: "Edit profile" }).click();
+  await page.getByLabel("About you").fill("Something else");
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByText("Debian, Python 3.12")).toBeVisible();
+  // Each field lines up with its button at the bottom.
+  await page.getByRole("button", { name: "Edit profile" }).click();
+  const bottom = async (l: ReturnType<Page["locator"]>) => {
+    const box = (await l.boundingBox())!;
+    return Math.round(box.y + box.height);
+  };
+  for (const [field, name] of [
+    ["Add a skill", "Add"],
+    ["Email for Gravatar", "Get it from Gravatar"],
+    ["GitHub", "Import GitHub"],
+  ] as const)
+    expect(await bottom(page.getByLabel(field, { exact: true }))).toBe(
+      await bottom(page.getByRole("button", { name, exact: true })),
+    );
 });
 test("import a profile, take its suggestions and correct one", async ({
   page,
@@ -344,6 +370,7 @@ test("import a profile, take its suggestions and correct one", async ({
     }),
   );
   await page.goto("/profile");
+  await page.getByRole("button", { name: "Edit profile" }).click();
   const name = page.getByLabel("GitHub", { exact: true });
   await name.fill("nobody");
   await page.getByRole("button", { name: "Import GitHub" }).click();
@@ -360,11 +387,74 @@ test("import a profile, take its suggestions and correct one", async ({
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("Saved", { exact: true }).last()).toBeVisible();
   await page.reload();
+  await expect(page.locator(".skills")).toContainText(/Learning\s*ruby/);
+  await accessible(page);
+  await page.getByRole("button", { name: "Edit profile" }).click();
   await expect(page.getByLabel("Level ruby")).toHaveValue("learning");
   await expect(page.getByLabel("Level sql")).toHaveValue("comfortable");
   await page.getByRole("button", { name: "Remove GitHub" }).click();
   await expect(page.getByText("A fork")).toHaveCount(0);
   await expect(page.getByLabel("Level ruby")).toBeVisible();
+});
+test("show a picture, and see new replies from anywhere", async ({ page }) => {
+  await page.goto("/profile");
+  await page.getByRole("button", { name: "Edit profile" }).click();
+  await accessible(page);
+  const png =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+  await page.locator("np-person input[type=file]").setInputFiles({
+    ...{ name: "me.png", mimeType: "image/png" },
+    buffer: Buffer.from(png, "base64"),
+  });
+  await expect(page.locator("header np-avatar img")).toBeVisible();
+  await page.reload();
+  const image = page.locator("header np-avatar img");
+  await expect
+    .poll(() => image.evaluate((i: HTMLImageElement) => i.naturalWidth))
+    .toBe(1);
+  await page.getByRole("button", { name: "Edit profile" }).click();
+  await page.getByRole("button", { name: "Use a pattern" }).click();
+  await expect(image).toHaveCount(0);
+  // A reply that is on screen is read. Marked as unread, it stays that way.
+  await ask(page, "Why is the tray empty?");
+  await page.getByRole("button", { name: "Post and ask Practice" }).click();
+  await expect(page.getByText("Practice answer.")).toBeVisible();
+  const tray = page.getByRole("region", { name: "Newest replies" });
+  await page.getByRole("button", { name: /^Inbox/ }).click();
+  const line = tray.locator("np-message").first();
+  await expect(line).toContainText("Why is the tray empty?");
+  await expect(line).not.toHaveClass(/unread/);
+  await line.getByRole("button", { name: /^Mark as unread/ }).click();
+  await expect(line).toHaveClass(/unread/);
+  await expect(
+    page.getByRole("button", { name: /^Inbox: \d+ unread/ }),
+  ).toBeVisible();
+  await accessible(page);
+  await page.keyboard.press("Escape");
+  await expect(tray).toBeHidden();
+  await page.goto("/tags");
+  await page.getByRole("button", { name: /^Inbox: \d+ unread/ }).click();
+  await tray.getByRole("button", { name: "Mark all read" }).click();
+  await expect(line).not.toHaveClass(/unread/);
+  await line.getByRole("link").click();
+  await expect(page.locator("#heading")).toHaveText("Why is the tray empty?");
+  await expect(tray).toBeHidden();
+});
+test("the footer says what this is and where it came from", async ({
+  page,
+}) => {
+  await page.goto("/help");
+  const footer = page.getByRole("contentinfo");
+  for (const [name, address] of [
+    ["GitHub", /NullPointer$/],
+    ["GitHub Actions", /\/actions$/],
+    [/^Commit [0-9a-f]{10}/, /\/commit\/[0-9a-f]{10}$/],
+    ["AI credits", /\/ai\/$/],
+    [/^Colophon/, /\/colophon\/$/],
+  ] as const)
+    await expect(
+      footer.getByRole("link", { name, exact: true }),
+    ).toHaveAttribute("href", address);
 });
 test("an older server is called out", async ({ page }) => {
   await page.route("**/api/session", async (route) => {

@@ -198,9 +198,9 @@ export class Editor implements ControlValueAccessor {
   }
 }
 /** Drawing a copy drops hidden data such as the place a photo was taken. */
-async function redraw(image: Blob): Promise<Blob> {
+export async function redraw(image: Blob, limit = 2400): Promise<Blob> {
   const bitmap = await createImageBitmap(image);
-  const scale = Math.min(1, 2400 / Math.max(bitmap.width, bitmap.height));
+  const scale = Math.min(1, limit / Math.max(bitmap.width, bitmap.height));
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, Math.round(bitmap.width * scale));
   canvas.height = Math.max(1, Math.round(bitmap.height * scale));

@@ -42,3 +42,10 @@ and this project follows [Semantic Versioning](https://semver.org/).
 - See a question's whole history in one timeline.
 - Mark a comment as read with an upvote.
 - Screen readers announce each page as you move around, and high contrast mode shows what is selected.
+- Choose which voices answer. Post and ask gives them all a turn at once, and you can leave one out per question.
+- Give moderating its own voice, so the model that answers does not have to be the one that checks questions.
+- Pictures for everyone: a robot head for each voice, and for you an upload, a pattern or a copy from GitHub or Gravatar.
+- The top bar shows your picture, reputation and badges, and a menu with the newest replies. Mark each one as read or unread.
+- Your profile is a page to read, with a button to edit it.
+- A footer with the source, builds, exact commit, AI credits and colophon, in the app and on the site.
+- The demo has three voices that answer together.

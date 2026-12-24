@@ -174,6 +174,9 @@ export function turns(
   /** Reviews and votes give way to turns the author asked for. */
   const later: [q: string, id: string, reason: Reason, role: Role][] = [];
   const spare = 3;
+  /** Turns that really run at once, and with those that wait for a place. */
+  const together = 6;
+  const most = 30;
   /** Questions with an answer that is new since reviewers last looked. */
   const fresh = new Set<string>();
   /** Notes in the timeline, once, that voices stopped here. */
@@ -240,8 +243,36 @@ export function turns(
   /** Several voices at once, each without seeing the others. All or none. */
   function panel(q: string, ids: string[]) {
     for (const id of ids) voice(id);
-    check(active.size + ids.length <= 6, 429);
-    for (const id of ids) start(q, id, "asked", "member", { blind: true });
+    check(active.size + ids.length <= most, 429);
+    // The author is here now, so only this round has to fit in the limit.
+    check(ids.length <= s.limits().perQuestion, 429);
+    const blind = ids.length > 1 || undefined;
+    for (const id of ids) start(q, id, "asked", "member", { blind });
+  }
+  /** Turns wait here for their place, so asking many is not an error. */
+  const line: (() => void)[] = [];
+  let working = 0;
+  async function place(signal: AbortSignal) {
+    if (working < together) working++;
+    else
+      await new Promise<void>((done, stop) => {
+        const go = () => {
+          signal.removeEventListener("abort", leave);
+          done();
+        };
+        const leave = () => {
+          line.splice(line.indexOf(go), 1);
+          stop(signal.reason as Error);
+        };
+        line.push(go);
+        signal.addEventListener("abort", leave, { once: true });
+      });
+    // The place goes straight to the next in line.
+    return () => {
+      const next = line.shift();
+      if (next) next();
+      else working--;
+    };
   }
   function start(
     q: string,
@@ -277,7 +308,7 @@ export function turns(
       again.set(q + id + lane, [reason, role, extra]);
       return;
     }
-    check(active.size < 6, 429);
+    check(active.size < most, 429);
     const key = randomUUID();
     const spec: RequestSpec = {
       ...{ version, key, purpose: "turn", persona: who, role },
@@ -293,10 +324,8 @@ export function turns(
     );
     const control = new AbortController();
     active.set(key, control);
-    const signal = AbortSignal.any([
-      control.signal,
-      AbortSignal.timeout(5 * 60_000),
-    ]);
+    // Waiting for a place does not use up the time to answer.
+    let signal = control.signal;
     const token = randomBytes(24).toString("hex");
     const bounty = s.one(
       "SELECT amount FROM bounties WHERE q=? AND answer IS NULL",
@@ -327,7 +356,24 @@ export function turns(
         key,
       );
     };
-    void taker(s, { system, opening, who, visit, token, signal }, site)
+    const turn = async () => {
+      const leave = await place(control.signal);
+      signal = AbortSignal.any([
+        control.signal,
+        AbortSignal.timeout(5 * 60_000),
+      ]);
+      try {
+        control.signal.throwIfAborted();
+        return await taker(
+          s,
+          { system, opening, who, visit, token, signal },
+          site,
+        );
+      } finally {
+        leave();
+      }
+    };
+    void turn()
       .then((usage) => {
         signal.throwIfAborted();
         // It passed before, but this check found something, so the vote goes.
