@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "tag": "v0.0.1",
+  "version": "0.0.1",
+  "base_sha": "25586468075bea45221e525c2cfcccdf267e2ee0",
+  "component": "default",
+  "repository": "matthewdeanmartin/NullPointer",
+  "release_id": null,
+  "tag_sha": "",
+  "changelog": "CHANGELOG.md",
+  "version_files": [
+    "src-tauri/Cargo.toml",
+    "src-tauri/Cargo.lock",
+    "src-tauri/tauri.conf.json"
+  ]
+}

@@ -4,7 +4,7 @@ All notable changes to NullPointer are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project follows [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.0.1] - 2026-12-25
 ### Added
 - Desktop app for Windows and Linux. There is no web server to run and nothing else to install.
 - Models take part in a thread. They read it, ask for what is missing, answer, and edit their own answers when you report a problem.
