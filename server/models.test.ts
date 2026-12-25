@@ -382,6 +382,153 @@ describe("models reached over the network", () => {
       /500/,
     );
   });
+  it("looks up distinct hosts without a saved key or authorization header", async () => {
+    key = undefined;
+    const lookup = vi.fn(async (_url: string, _options: RequestInit) =>
+      Response.json({
+        data: {
+          endpoints: [
+            { tag: "azure" },
+            { tag: "azure" },
+            { tag: "openai/flex" },
+          ],
+        },
+      }),
+    );
+    vi.stubGlobal("fetch", lookup);
+    for (const model of [
+      "",
+      "openrouter/auto",
+      "../key",
+      "a/b?secret",
+      "a/b:batch",
+    ])
+      await send("hosts", { model }, 400);
+    expect(lookup).not.toHaveBeenCalled();
+    expect(await send("hosts", { model: " a/b " })).toEqual([
+      "azure",
+      "openai/flex",
+    ]);
+    expect(lookup.mock.calls).toHaveLength(1);
+    const [url, options] = lookup.mock.calls[0]!;
+    expect(url).toBe("https://openrouter.ai/api/v1/models/a/b/endpoints");
+    expect(options.redirect).toBe("error");
+    expect(options.headers).toBeUndefined();
+    lookup.mockResolvedValueOnce(new Response(null, { status: 404 }));
+    expect(await send("hosts", { model: "a/gone" })).toEqual([]);
+    lookup.mockResolvedValueOnce(new Response(null, { status: 503 }));
+    await send("hosts", { model: "a/b" }, 502);
+  });
+  it("a failed connection test leaves neither a thread nor a host fallback", async () => {
+    const id = router({ route: "openai", model: "openai/gpt-5-nano" });
+    provider({ status: 404 });
+    expect(await send("profile/test", { id })).toMatchObject({
+      ok: false,
+      error:
+        "No matching OpenRouter endpoint. Check the model ID and use Find hosts in Settings.",
+    });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.body.provider).toMatchObject({
+      only: ["openai"],
+      allow_fallbacks: false,
+    });
+    expect(ctx.s.all("SELECT id FROM questions")).toEqual([]);
+    expect(ctx.s.all("SELECT key FROM runs")).toEqual([]);
+  });
+  it("the connection test respects test mode even after a real profile was saved", async () => {
+    const id = router();
+    provider(says({ do: "comment" }), says("Ready"));
+    await send("settings", { testing: true });
+    await send("profile/test", { id }, 400);
+    expect(calls).toHaveLength(0);
+    await send("settings", { testing: false });
+    expect(await send("profile/test", { id })).toMatchObject({ ok: true });
+    expect(calls).toHaveLength(2);
+    expect(ctx.s.all("SELECT id FROM questions")).toEqual([]);
+  });
+  it("keeps the previous answer when Ollama truncates an edit", async () => {
+    const q = add();
+    const who = voice({ provider: "ollama" });
+    const local = (content: string, done_reason = "stop") => ({
+      body: { message: { content }, done_reason },
+    });
+    provider(local('{"do":"answer"}'), local("Original"));
+    await send(`q/${q}/turn`, { who });
+    await ended(q);
+    const before = ctx.s.thread(q).posts;
+    expect(before).toHaveLength(1);
+    provider(local('{"do":"edit"}'), local("Partial", "length"));
+    await send(`q/${q}/turn`, { who });
+    expect((await ended(q)).state).toBe("failed");
+    expect(ctx.s.thread(q).posts).toEqual(before);
+  });
+  it("only offers OpenRouter choices that can actually be saved", async () => {
+    const ids = ["openai/gpt-6-luna:batch", "openrouter/auto", "a/b:free"];
+    vi.stubGlobal("fetch", async () =>
+      Response.json({ data: ids.map((id) => ({ id, pricing: {} })) }),
+    );
+    const models = await send("models/openrouter");
+    expect(models).toEqual([{ id: "a/b:free" }]);
+    for (const { id } of models)
+      await send("profile", {
+        id: "openrouter",
+        provider: "openrouter",
+        name: "OpenRouter",
+        model: id,
+        route: "",
+        card: "",
+      });
+  });
+  it("keeps billed usage when the writing step fails after a paid decision", async () => {
+    const q = add();
+    provider(says({ do: "answer" }, { cost: 0.01 }), { status: 429 });
+    await send(`q/${q}/turn`, { who: router() });
+    const run = await ended(q);
+    expect(run.state).toBe("failed");
+    expect(JSON.parse(run.usage!)).toMatchObject({ calls: 1, cost: 0.01 });
+  });
+  it("does not publish a response cut off at the token limit", async () => {
+    const q = add();
+    provider(says({ do: "answer" }), {
+      body: {
+        choices: [
+          {
+            finish_reason: "length",
+            message: { content: "The workaround is" },
+          },
+        ],
+      },
+    });
+    await send(`q/${q}/turn`, { who: router() });
+    const run = await ended(q);
+    expect(ctx.s.thread(q).posts).toEqual([]);
+    expect(run.state).toBe("failed");
+  });
+  it("does not send a previously previewed real judgment after switching to test mode", async () => {
+    const q = add();
+    const candidates = ["A", "B"].map((body) =>
+      ctx.s.tx(() => ctx.s.post(q, 1, "answer", body)),
+    );
+    provider(says({ choice: 1, scores: [9, 2], rationale: "Clear" }));
+    const { spec, digest } = await send(`q/${q}/preview`, {
+      version: 1,
+      key: randomUUID(),
+      purpose: "judge",
+      provider: "openrouter",
+      model: "a/b",
+      route: "",
+      candidates,
+    });
+    await send("settings", { testing: true });
+    const res = await ctx.app.inject({
+      method: "POST",
+      url: `/api/q/${q}/run`,
+      headers: { host: ctx.host, "x-nullpointer": ctx.session },
+      payload: { spec, digest },
+    });
+    expect(calls).toHaveLength(0);
+    expect(res.statusCode).toBe(409);
+  });
   it("lists models and keeps the key out of every reply", async () => {
     const pages: Record<string, unknown> = {
       "https://openrouter.ai/api/v1/models": {
@@ -410,6 +557,46 @@ describe("test mode", () => {
   beforeEach(async () => {
     ctx = await api(dir, 4317, { serve: false });
     ctx.s.put("testing", "1");
+  });
+  it("keeps a test judgment local even with a key available", async () => {
+    const network = vi.fn();
+    vi.stubGlobal("fetch", network);
+    const q = add();
+    const candidates = ["One", "Two"].map((body) =>
+      ctx.s.tx(() => ctx.s.post(q, 1, "answer", body)),
+    );
+    const { spec, digest } = await send(`q/${q}/preview`, {
+      version: 1,
+      key: randomUUID(),
+      purpose: "judge",
+      provider: "practice",
+      model: "test",
+      route: "",
+      candidates,
+    });
+    await send(`q/${q}/run`, { spec, digest });
+    const run = await ended(q);
+    expect(run.state).toBe("done");
+    expect(JSON.parse(run.usage!)).toEqual({ cost: 0 });
+    expect(network).not.toHaveBeenCalled();
+  });
+  it("records local review and close votes without contacting a provider", async () => {
+    const network = vi.fn();
+    vi.stubGlobal("fetch", network);
+    const q = add({ title: "It fails", kind: "debugging" });
+    const clear = add({ title: "Why is the sky blue?", body: "At noon." });
+    ctx.s.tx(() =>
+      ctx.s.post(clear, 1, "answer", "An answer", null, "Sam", null, "sam"),
+    );
+    ctx.voices.start(clear, "practice", "peer", "reviewer");
+    expect((await ended(clear)).state).toBe("done");
+    expect(ctx.s.thread(clear).peers).toHaveLength(1);
+    for (const id of [q, clear]) {
+      ctx.voices.start(id, "practice", "close", "closer");
+      expect((await ended(id)).state).toBe("done");
+      expect(ctx.s.thread(id).closeVotes).toHaveLength(1);
+    }
+    expect(network).not.toHaveBeenCalled();
   });
   it("shows each part a voice can play", async () => {
     const say = (q: string, body: string) =>

@@ -171,8 +171,31 @@ it("reports the daily limit, the moderator and the last startup problem", async 
   for (const id of ["packages", "build", "running", "hub"])
     expect(desktop[id]).toBeUndefined();
 });
+it("distinguishes a valid key from a host that does not run the model", async () => {
+  use("openrouter", "openai/gpt-5-nano");
+  key = "sk-or-SECRET";
+  ctx.s.run("UPDATE profiles SET route='openai' WHERE id='openrouter'");
+  vi.stubGlobal("fetch", async (url: string) =>
+    Response.json({
+      data:
+        url ===
+        "https://openrouter.ai/api/v1/models/openai/gpt-5-nano/endpoints"
+          ? { endpoints: [{ tag: "azure" }] }
+          : {},
+    }),
+  );
+  const check = (await ask({ online: true }))["openrouter"];
+  expect(seen(check)).toEqual(["yellow", "openrouter-host"]);
+  expect(check?.facts).toBe("openai/gpt-5-nano · azure");
+  ctx.s.run("UPDATE profiles SET route='azure' WHERE id='openrouter'");
+  expect(seen((await ask({ online: true }))["openrouter"])).toEqual([
+    "green",
+    "ok",
+  ]);
+});
 it("tries the key only when told to, and never repeats it", async () => {
-  use("openrouter");
+  use("openrouter", "example/model");
+  ctx.s.run("UPDATE profiles SET route='' WHERE id='openrouter'");
   key = "sk-or-SECRET";
   let status = 200;
   let data: object = {};

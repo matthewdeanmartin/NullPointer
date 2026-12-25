@@ -16,6 +16,11 @@ import { lock } from "../server/lock.ts";
  * no debugging door, so desktop/try-installers.ts looks at it from outside.
  */
 const windows = process.platform === "win32";
+if (process.platform === "darwin") {
+  const { boot } = await import("./boot.ts");
+  await boot();
+  process.exit(0);
+}
 const program =
   process.argv[2] ??
   fileURLToPath(

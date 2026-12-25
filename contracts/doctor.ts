@@ -205,6 +205,11 @@ export const findings = {
     "Add credit at OpenRouter.",
   ],
   "key-saved": ["A key is saved. Ask the internet too to see if it works."],
+  "openrouter-host": [
+    "The key works, but the selected host is not listed for this model.",
+    "Check the model ID and use Find hosts to choose a listed host.",
+    "/settings#models",
+  ],
   "openrouter-away": [
     "OpenRouter could not be reached.",
     "Check your connection, VPN and firewall.",

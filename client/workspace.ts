@@ -442,7 +442,16 @@ export class Workspace {
       await api("settings", { testing: on });
       await loadSettings();
       this.account(await api("account"));
+      if (!on && this.page === "settings") this.openModel();
     });
+  }
+  private openModel() {
+    const wanted =
+      this.route.snapshot.queryParamMap.get("model") ??
+      (this.answerers.length ? this.lead.provider : "claude");
+    const profile =
+      this.builtIn.find((p) => p.id === wanted) ?? this.builtIn[0];
+    if (profile) this.configure(profile);
   }
   /** The newest turn of each voice that was asked to answer. */
   get turnsHere() {
@@ -632,6 +641,7 @@ export class Workspace {
   }
   /** Fill the host for models with one first-party host. Leave other choices alone. */
   setModel(model: string) {
+    this.hosts = undefined;
     if (
       this.config.provider === "openrouter" &&
       this.config.route === hostFor(this.config.model)
@@ -693,6 +703,7 @@ export class Workspace {
   /** Ticked for a voice that is new here, or while nobody answers. */
   joins = true;
   configure(p: Profile, duplicate = false) {
+    this.hosts = undefined;
     this.config = { ...p };
     if (duplicate) {
       this.config.id = crypto.randomUUID();
@@ -730,9 +741,15 @@ export class Workspace {
       await loadSettings();
       this.close();
       this.notice.set(
-        this.mode(config) +
-          " · " +
-          this.t(joins ? "Answers your questions" : "Saved"),
+        config.provider === "openrouter" && this.hasKey === false
+          ? this.t("Voice saved. Add an OpenRouter key to get answers.")
+          : this.mode(config) +
+              " · " +
+              this.t(
+                joins && (config.provider !== "openrouter" || this.hasKey)
+                  ? "Answers your questions"
+                  : "Saved",
+              ),
       );
     });
   }
@@ -761,6 +778,7 @@ export class Workspace {
     if (["", "meta"].includes(this.page)) this.reload();
   }
   changeBackend(provider: Profile["provider"]) {
+    this.hosts = undefined;
     const base = this.profiles.find((p) => p.id === provider)!;
     this.config = {
       ...this.config,
@@ -781,6 +799,15 @@ export class Workspace {
   }
   key = "";
   models: { id: string; input?: string; output?: string }[] = [];
+  hosts?: string[];
+  findHosts() {
+    const { model } = this.config;
+    void this.work(async () => {
+      const hosts = await api<string[]>("hosts", { model });
+      if (this.config.provider === "openrouter" && this.config.model === model)
+        this.hosts = hosts;
+    });
+  }
   candidates: string[] = [];
   preview?: Preview;
   copies: Record<string, Copy> = {};
@@ -840,15 +867,7 @@ export class Workspace {
       void this.work(async () => {
         const id = params.get("id");
         this.account(await api("account"));
-        if (this.page === "settings") {
-          const wanted =
-            this.route.snapshot.queryParamMap.get("model") ??
-            (this.answerers.length && !this.testing
-              ? this.lead.provider
-              : "claude");
-          const profile = this.profiles.find((p) => p.id === wanted);
-          if (profile) this.configure(profile);
-        }
+        if (this.page === "settings" && !this.testing) this.openModel();
         if (this.page === "users" && !cache())
           void api("cli")
             .then((data) => {

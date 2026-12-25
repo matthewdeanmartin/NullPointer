@@ -55,6 +55,8 @@ and this project follows [Semantic Versioning](https://semver.org/).
 - A skill that tells your own agent how to install and repair NullPointer.
 - A first visit asks who should answer, and a Test button gives a voice one real turn to see if it works.
 - Report a problem from the doctor. You see and edit everything before GitHub opens.
+- Find hosts for an OpenRouter model in Settings and check the chosen host in Doctor.
+- Mac pairing instructions, weekly WebKit checks and a local development build for Apple Silicon.
 
 ### Fixed
 - Import a Stack Overflow profile from an address without a number, or from a Stack Exchange address. (#1)
@@ -69,3 +71,5 @@ and this project follows [Semantic Versioning](https://semver.org/).
 - Reputation counts for tags such as constructor.
 - Small models that fill in empty fields no longer lose their turn.
 - Format buttons work at the very start of a text that begins with an empty line.
+- Leaving test mode shows the requested model. Incomplete replies stay out of the thread and failed turns keep reported usage.
+- Closing the desktop app or receiving an invalid engine reply releases waiting requests.

@@ -1,0 +1,42 @@
+name: Rust
+on:
+  pull_request:
+    paths: &desktop_files
+      - "**/*.rs"
+      - "src-tauri/**"
+      - ".cargo/**"
+      - "desktop/**"
+      - "server/desktop.ts"
+      - ".github/workflows/desktop.yml"
+      - ".github/workflows/rust.yml"
+  push:
+    branches: [main]
+    paths: *desktop_files
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: rust-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  check:
+    name: Check desktop Rust
+    # One debug build here. Release packaging checks both platforms.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Install Tauri libraries and Rust
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential libssl-dev librsvg2-dev
+          rustup toolchain install 1.100.1 --profile minimal --component clippy --component rustfmt
+          rustup default 1.100.1
+      - run: npm ci
+      - run: make check-rust

@@ -1554,6 +1554,20 @@
             [queryParams]="{model:'codex'}"
             >{{t('Connect Codex')}}</a
           >
+          <a
+            class="button"
+            routerLink="/settings"
+            [queryParams]="{model:'openrouter'}"
+            fragment="models"
+            >{{t('Connect OpenRouter')}}</a
+          >
+          <a
+            class="button"
+            routerLink="/settings"
+            [queryParams]="{model:'ollama'}"
+            fragment="models"
+            >{{t('Connect Ollama')}}</a
+          >
         </div>
       </section>
       }
@@ -1621,11 +1635,32 @@
           <option [value]="m.id"></option>
           }
         </datalist>
-        @if(config.provider==='openrouter'){<label
-          >{{t('Host')}}<input
-            [(ngModel)]="config.route"
-            [placeholder]="t('Any host OpenRouter picks')" /></label
-        ><small
+        @if(config.provider==='openrouter'){
+        <div class="row">
+          <label class="grow"
+            >{{t('Host')}}<input
+              [(ngModel)]="config.route"
+              [placeholder]="t('Any host OpenRouter picks')" /></label
+          >@if(!demo){<button
+            type="button"
+            (click)="findHosts()"
+            [disabled]="!config.model.trim()"
+          >
+            {{t('Find hosts')}}</button
+          >}
+        </div>
+        @if(hosts){
+        <div class="row">
+          @for(host of hosts;track host){<button
+            type="button"
+            [attr.aria-pressed]="config.route===host"
+            (click)="config.route=host"
+          >
+            {{host}}</button
+          >} @empty{<small>{{t('No hosts found. Check the model ID.')}}</small>}
+        </div>
+        }
+        <small
           >{{t('The company that runs the model. OpenRouter calls this the
           provider route. With a host set, requests never go anywhere else. API
           charges may apply.')}}</small

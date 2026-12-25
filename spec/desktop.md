@@ -1,11 +1,11 @@
 # Desktop app
 
-Tauri 2 around the existing Node.js server code. Windows and Linux on x64. macOS is for later.
+Tauri 2 around the existing Node.js server code. Release builds target Windows and Linux on x64. Apple Silicon Macs have an experimental development bundle.
 
 ## Shape
 
 ```text
-window (WebView2 or WebKitGTK)
+window (WebView2, WebKitGTK or WKWebView)
   │  nullpointer://localhost/…
 main.rs ── pages: compiled into the program
   │  one JSON line per request, on stdin and stdout
@@ -45,8 +45,12 @@ The **Desktop app** workflow passed on GitHub the same day. It installed and ran
 
 Not tested yet: installing the .rpm, Wayland, a Claude or Codex turn on Linux, and preparing and publishing a release.
 
+## Mac development
+
+The Mac compatibility workflow runs WebKit tests against the web app. For desktop runs it bundles arm64 Node and the native keyring module in a local .app. The startup probe watches for the webview's first profile request in a fresh database. It does not drive the whole native window. Mac builds stay out of release workflows.
+
 ## Later
 
 - Sign the Windows installer.
 - Tell people when there is a new version.
-- macOS: signing and notarization come first.
+- Mac distribution, including Developer ID signing and notarization.

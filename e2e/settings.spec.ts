@@ -74,11 +74,17 @@ test("the hub's guide has a certificate, commands and a code", async ({
   await expect(page.locator("pre").first()).toContainText("libnss3-tools");
   await page.getByText("What trusting it means").click();
   await expect(page.getByText(/-D -n "NullPointer home"/)).toBeVisible();
+  await page.getByRole("button", { name: "macOS" }).click();
+  await expect(page.getByText(/Keychain Access/)).toHaveCount(2);
+  await expect(page.getByText(/Firefox on Linux/)).toHaveCount(0);
   await page.getByRole("button", { name: "Pair a browser" }).click();
   await expect(page.getByText("ABCD-2345")).toBeVisible();
   await accessible(page);
 });
-test("the doctor finds what is wrong and says what to do", async ({ page }) => {
+test("the doctor finds what is wrong and says what to do", async ({
+  page,
+  browserName,
+}) => {
   await page.goto("/help");
   await page.getByRole("link", { name: /See the doctor/ }).click();
   await expect(page.locator("h1")).toHaveText("Doctor");
@@ -93,7 +99,14 @@ test("the doctor finds what is wrong and says what to do", async ({ page }) => {
   await expect(row("Browser storage")).toContainText("Good");
   await expect(row("Page and server")).toContainText("Good");
   await accessible(page);
-  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  // WebKit authorizes the write from the click, without a separate permission.
+  await page
+    .context()
+    .grantPermissions(
+      browserName === "webkit"
+        ? ["clipboard-read"]
+        : ["clipboard-read", "clipboard-write"],
+    );
   await page.getByRole("button", { name: "Copy the report" }).click();
   await expect(page.getByText("Copied")).toBeVisible();
   const text = await page.evaluate(() => navigator.clipboard.readText());
@@ -154,6 +167,48 @@ test("a first visit asks who should answer", async ({ page, baseURL }) => {
       .getByRole("checkbox", { name: "Answers: Claude", exact: true })
       .uncheck();
     await expect(page.locator("np-roles").getByText("Saved")).toBeVisible();
+  });
+});
+test("leaving test mode opens the requested model without reloading", async ({
+  page,
+}) => {
+  try {
+    await page.goto("/settings?model=openrouter");
+    await page.getByRole("button", { name: "Turn off test mode" }).click();
+    await expect(page.getByLabel("Model ID")).toHaveValue("openai/gpt-6-luna");
+    await expect(page.getByLabel("OpenRouter API key")).toBeVisible();
+  } finally {
+    await page.getByLabel("Let Socrates play every voice").check();
+    await expect(page.getByText("Test mode is on.")).toBeVisible();
+  }
+});
+test("OpenRouter setup can find hosts and does not promise answers without a key", async ({
+  page,
+  baseURL,
+}) => {
+  await withVoices(baseURL!, async () => {
+    await page.route("**/api/key", (r) =>
+      r.fulfill({ json: { configured: false } }),
+    );
+    await page.route("**/api/profile", (r) => r.fulfill({ json: {} }));
+    await page.route("**/api/hosts", (r) => r.fulfill({ json: ["azure"] }));
+    await page.goto("/");
+    await page
+      .getByRole("link", { name: "Connect OpenRouter" })
+      .first()
+      .click();
+    await expect(page.getByText("No key saved")).toBeVisible();
+    await page.getByLabel("Model ID").fill("openai/gpt-5-nano");
+    await page.getByRole("button", { name: "Save voice" }).click();
+    await expect(
+      page.getByText("Voice saved. Add an OpenRouter key to get answers."),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Find hosts" }).click();
+    await expect(page.getByLabel("Host", { exact: true })).toHaveValue(
+      "openai",
+    );
+    await page.getByRole("button", { name: "azure", exact: true }).click();
+    await expect(page.getByLabel("Host", { exact: true })).toHaveValue("azure");
   });
 });
 test("OpenRouter starts with a model and only assumes a known host", async ({

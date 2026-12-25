@@ -65,7 +65,7 @@ const severity: Light[] = ["red", "yellow", "green", "gray"];
       <p>
         <small>{{
           t(
-            "Asking the internet looks for a new version at GitHub and asks OpenRouter whether your key works. That is free."
+            "This checks GitHub for updates and OpenRouter for your key and selected hosts. It is free."
           )
         }}</small>
       </p>

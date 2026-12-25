@@ -39,6 +39,7 @@ import {
   runner,
   shuffled,
   keyring,
+  routerHosts,
   validModel,
   cliPath,
   type Adapter,
@@ -1066,6 +1067,10 @@ export async function api(
     else await entry.deletePassword();
     return { ok: true };
   });
+  app.post("/api/hosts", async (req) => {
+    const { model } = z.object({ model: profile.shape.model }).parse(req.body);
+    return routerHosts(model);
+  });
   app.get("/api/models/:provider", async (req) => {
     const { provider } = z
       .object({ provider: z.enum(["openrouter", "ollama", ...clis]) })
@@ -1090,11 +1095,18 @@ export async function api(
     const data = await response.json();
     return provider === "ollama"
       ? data.models.map((m: any) => ({ id: m.name }))
-      : data.data.map((m: any) => ({
-          id: m.id,
-          input: m.pricing.prompt,
-          output: m.pricing.completion,
-        }));
+      : data.data
+          .filter(
+            (m: any) =>
+              typeof m.id === "string" &&
+              m.id.length <= 160 &&
+              validModel({ provider: "openrouter", model: m.id, route: "" }),
+          )
+          .map((m: any) => ({
+            id: m.id,
+            input: m.pricing.prompt,
+            output: m.pricing.completion,
+          }));
   });
   app.post("/api/q/:id/preview", async (req) => {
     const q = z.object({ id }).parse(req.params).id;

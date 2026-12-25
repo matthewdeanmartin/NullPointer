@@ -1,0 +1,59 @@
+name: Mac compatibility
+on:
+  # Exercise the web app weekly. Native builds are manual or Mac-specific.
+  schedule:
+    - cron: "23 8 * * 2"
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/macos.yml"
+      - "desktop/boot.ts"
+      - "desktop/build.ts"
+      - "src-tauri/tauri.macos.conf.json"
+  workflow_dispatch:
+    inputs:
+      desktop:
+        description: Build and try the unsigned Apple Silicon app
+        type: boolean
+        default: true
+permissions:
+  contents: read
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  mac:
+    name: Apple Silicon
+    # Standard public-repository runner only. No larger runners or paid minutes.
+    if: github.event.repository.private == false
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - uses: peaceiris/actions-hugo@v3.3.0
+        with:
+          hugo-version: "0.172.3"
+      - run: node -e "require('node:assert/strict').equal(process.arch, 'arm64')"
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+      - run: npx playwright install webkit
+      - name: Try the archive, setup and pairing in WebKit
+        run: npx playwright test --browser=webkit e2e/app.spec.ts e2e/settings.spec.ts
+      - name: Build and launch the development app
+        if: github.event_name == 'push' || inputs.desktop
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          rustup default 1.100.1
+          npm run desktop
+          npm run desktop:smoke
+          cargo test --locked --manifest-path src-tauri/Cargo.toml

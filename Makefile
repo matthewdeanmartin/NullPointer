@@ -1,6 +1,6 @@
 # Short names for the scripts in package.json, which do the work.
 # On Windows, run make from Git Bash.
-.PHONY: help setup doctor build start dev check lint format test e2e pages desktop clean
+.PHONY: help setup doctor build start dev check check-rust lint format test e2e pages desktop clean
 
 help:
 	@echo "make setup    install packages and the test browser, then build"
@@ -8,6 +8,7 @@ help:
 	@echo "make start    build and open NullPointer"
 	@echo "make dev      serve the pages with live reload (needs make start)"
 	@echo "make check    lint, build, unit tests and browser tests, like CI"
+	@echo "make check-rust   check desktop formatting, Clippy and Rust tests"
 	@echo "make lint     check layout, mistakes and types"
 	@echo "make format   fix the layout"
 	@echo "make test     unit tests"
@@ -53,6 +54,14 @@ check:
 	npm run build
 	npm test
 	npm run e2e
+
+# Tauri embeds the pages and checks the bundled engine at compile time.
+check-rust:
+	cargo fmt --check --manifest-path src-tauri/Cargo.toml
+	npm run build
+	node desktop/build.ts --prepare
+	cargo clippy --locked --all-targets --manifest-path src-tauri/Cargo.toml -- -D warnings
+	cargo test --locked --manifest-path src-tauri/Cargo.toml
 
 pages:
 	npm run pages

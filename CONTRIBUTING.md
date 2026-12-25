@@ -8,7 +8,8 @@ You need Node.js **26.15.1** (`.nvmrc` and CI use that one, and any later 26 wor
 
 ```sh
 make setup    # packages, the test browser and a first build
-make check    # everything CI checks
+make check    # regular CI checks
+make check-rust  # desktop Rust changes
 make doctor   # what is wrong with your setup, if something is
 make          # lists the rest
 ```
@@ -23,6 +24,7 @@ The Makefile only calls the scripts in `package.json`, so `npm run` works as wel
 - `server/storm.test.ts` does random things in random order and checks that the data stays sound. `STORM=1000 npx vitest run server/storm` looks longer, with new dice, and then searches for the shortest way to fail. `server/parity.test.ts` asks the demo and the app the same odd searches.
 - When you fix a bug, first write the test that fails. A test that passes with the fix taken out proves nothing.
 - `npm run bench` generates 1,000 and 10,000 synthetic questions in temporary directories. Search data loads on the first search. Large sites still download the whole index on search.
+- `npm run bench:bots` is a separate, paid OpenRouter trial. Set `OPENROUTER_API_KEY` in the process environment. The script uses disposable databases, posts synthetic questions through the app, and sends the visible replies to GPT-6.1 Terra for independent grading. It prints each post, score (0–4), reason and cost. The default spending allowance is $0.25 per invocation. Set `BOT_BUDGET` in dollars up to $1. The script reserves for the next call before sending and stops on missing usage. It never runs in CI.
 - `server/open.ts` is the API for other programs. Its replies are stable, so add fields and never rename them. The pages use `/api`, which may change at any time.
 - Tests set `NULLPOINTER_OFFLINE`, so nothing asks GitHub. To see April in December, use **Settings → Fun**.
 - Limits on voices have their own tests in `server/peers.test.ts`. They break the other protections on purpose. Keep them passing, and keep the triggers in `server/011.sql`.
@@ -49,7 +51,9 @@ Not planned: accounts, sync, a mobile app, or agents that act by themselves. For
 
 ## Desktop app
 
-The desktop app is the same NullPointer in its own window, for Windows and Linux. It includes everything it needs, so there is no web server to run. It uses the same questions as the website version. Only one of them can be open at a time.
+Run `make check-rust` after `npm ci` for changes to Rust or desktop setup. It prepares the pages and engine, checks formatting, treats Clippy warnings as errors, and runs the Rust tests with locked dependencies. Install rustfmt and Clippy with `rustup component add rustfmt clippy`. The Rust workflow runs on Linux for relevant pull requests and pushes to main. Full packaging still checks both Windows and Linux.
+
+The desktop app is the same NullPointer in its own window. It includes everything it needs, so there is no web server to run. It uses the same questions as the website version. Only one of them can be open at a time.
 
 ```sh
 npm run build
@@ -58,7 +62,11 @@ npm run desktop:smoke     # drive that window with a temporary profile
 npm run desktop:package   # make installers in src-tauri/target/release/bundle
 ```
 
-You need [Rust](https://rustup.rs) 1.100 or later and Tauri's [system packages](https://v2.tauri.app/start/prerequisites/). On GitHub these builds start only by hand (**Actions → Desktop app → Run workflow**) or for a release. The installers are not signed, so Windows shows a warning the first time. Publishing a site from the app still needs Hugo on PATH.
+You need [Rust](https://rustup.rs) 1.100 or later and Tauri's [system packages](https://v2.tauri.app/start/prerequisites/). Windows and Linux installer builds start by hand (**Actions → Desktop app → Run workflow**) or for a release. The installers are not signed, so Windows shows a warning the first time. Publishing a site from the app still needs Hugo on PATH.
+
+On an Apple Silicon Mac, use native arm64 Node and Rust. After `npm ci` and `npm run build`, run `npm run desktop` to create `src-tauri/target/debug/bundle/macos/NullPointer.app`. Run `npm run desktop:smoke` to check that the packaged webview reaches the engine with a temporary profile. The Mac bundle is for local development only. There is no DMG, Developer ID signing, notarization or release upload.
+
+**Actions → Mac compatibility** runs web tests weekly on a standard Apple Silicon runner in public repositories. A manual run with the desktop option enabled also builds the app, checks a temporary Keychain entry, launches the app and runs the Rust tests. Changes to the Mac workflow, desktop build or startup probe, or Mac bundle configuration on main trigger the same checks. To run the WebKit subset locally after building, use `npx playwright install webkit` and `npx playwright test --browser=webkit e2e/app.spec.ts e2e/settings.spec.ts`.
 
 The window loads its pages from the app and sends requests to a bundled Node.js program through a pipe. No port is open, except a local one after the first Claude or Codex turn. That port serves only their tools, and each turn has its own token. See [the desktop design](spec/desktop.md).
 

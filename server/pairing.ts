@@ -7,6 +7,7 @@ import {
 } from "node:crypto";
 import {
   shortPrint,
+  macTrust,
   systemNames,
   systemOf,
   systems,
@@ -91,7 +92,7 @@ const words = {
     compare:
       "Check that the computer that runs NullPointer shows the same number under Settings → Other computers:",
     stop: "If it does not, stop. Someone may be in between.",
-    run: "Then run this:",
+    run: "Follow the steps for this computer.",
     where: {
       windows: "In PowerShell. Windows asks if you are sure.",
       debian: "In a terminal.",
@@ -119,7 +120,7 @@ const words = {
     compare:
       "Comprueba que el ordenador donde funciona NullPointer muestra el mismo número en Ajustes → Otros ordenadores:",
     stop: "Si no es así, para. Puede haber alguien en medio.",
-    run: "Luego ejecuta esto:",
+    run: "Sigue los pasos para este ordenador.",
     where: {
       windows: "En PowerShell. Windows pregunta si estás seguro.",
       debian: "En una terminal.",
@@ -160,9 +161,13 @@ export function pairPage({
     .map(
       (s) => `<details${s === here ? " open" : ""}>
 <summary>${systemNames[s]}</summary>
-<p>${t.where[s]}</p>
+${
+  s === "macos"
+    ? `<p>${safe(macTrust[lang])}</p>`
+    : `<p>${t.where[s]}</p>
 <pre tabindex="0">${safe(trustCommands[s])}</pre>
-${s === "windows" ? "" : `<p>${t.firefox}</p>`}
+${s === "windows" ? "" : `<p>${t.firefox}</p>`}`
+}
 </details>`,
     )
     .join("\n");

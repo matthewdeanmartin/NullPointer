@@ -37,6 +37,27 @@ export function validModel(r: {
 }
 export const cliPath = (s: Store, name: string) =>
   s.one("SELECT value FROM settings WHERE key=?", "path." + name)?.value ?? "";
+/** A model's author is not necessarily a host. This catalog needs no key. */
+export async function routerHosts(model: string) {
+  check(
+    validModel({ provider: "openrouter", model, route: "" }) &&
+      !model.split("/").some((part) => part === "." || part === ".."),
+    400,
+  );
+  const res = await fetch(
+    `https://openrouter.ai/api/v1/models/${model}/endpoints`,
+    {
+      redirect: "error",
+      signal: AbortSignal.timeout(10000),
+    },
+  );
+  if (res.status === 404) return [];
+  check(res.ok, 502);
+  const rows = z
+    .array(z.object({ tag: z.string() }))
+    .parse((await res.json()).data.endpoints);
+  return [...new Set(rows.map((r) => r.tag))];
+}
 export function fingerprint(input: unknown) {
   return createHash("sha256").update(JSON.stringify(input)).digest("hex");
 }
@@ -50,6 +71,8 @@ export function prepare(s: Store, q: string, r: RequestSpec) {
     current.version === r.version && current.pointer && current.title.trim(),
   );
   check(r.purpose === "judge" && r.candidates, 400);
+  // Rechecked at launch in case another tab changed modes after preview.
+  check(!s.testing() || r.provider === "practice");
   check(new Set(r.candidates).size === r.candidates.length);
   function candidate(id: string) {
     const a = s.one(

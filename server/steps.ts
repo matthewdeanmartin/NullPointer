@@ -28,7 +28,16 @@ interface Message {
   role: "system" | "user" | "assistant";
   content: string;
 }
-export async function walk(s: Store, t: Turn) {
+async function openRouter(body: string, signal: AbortSignal) {
+  return fetch("https://openrouter.ai/api/v1/chat/completions", {
+    method: "POST",
+    redirect: "error",
+    signal,
+    headers: await openRouterHeaders(),
+    body,
+  });
+}
+export async function walk(s: Store, t: Turn, send = openRouter) {
   const { who, visit, signal } = t;
   const local = who.provider === "ollama";
   const usage = { prompt_tokens: 0, completion_tokens: 0, cost: 0, calls: 0 };
@@ -36,33 +45,35 @@ export async function walk(s: Store, t: Turn) {
 
   async function ask(content: string, json: boolean) {
     talk.push({ role: "user", content });
-    const response = await fetch(
-      local
-        ? "http://127.0.0.1:11434/api/chat"
-        : "https://openrouter.ai/api/v1/chat/completions",
-      {
-        ...{ method: "POST", redirect: "error" as const, signal },
-        headers: local
-          ? { "content-type": "application/json" }
-          : await openRouterHeaders(),
-        body: JSON.stringify({
-          ...{ model: who.model, messages: talk },
-          ...(local
-            ? { stream: false, ...(json ? { format: "json" } : {}) }
-            : {
-                max_tokens: 8000,
-                ...(json ? { response_format: { type: "json_object" } } : {}),
-                ...(who.effort ? { reasoning: { effort: who.effort } } : {}),
-                provider: {
-                  ...(who.route
-                    ? { only: [who.route], allow_fallbacks: false }
-                    : {}),
-                  require_parameters: true,
-                },
-              }),
-        }),
-      },
-    );
+    const body = JSON.stringify({
+      ...{ model: who.model, messages: talk },
+      ...(local
+        ? { stream: false, ...(json ? { format: "json" } : {}) }
+        : {
+            max_tokens: 8000,
+            ...(json ? { response_format: { type: "json_object" } } : {}),
+            ...(who.effort ? { reasoning: { effort: who.effort } } : {}),
+            provider: {
+              ...(who.route
+                ? { only: [who.route], allow_fallbacks: false }
+                : {}),
+              require_parameters: true,
+            },
+          }),
+    });
+    const response = local
+      ? await fetch("http://127.0.0.1:11434/api/chat", {
+          method: "POST",
+          redirect: "error",
+          signal,
+          headers: { "content-type": "application/json" },
+          body,
+        })
+      : await send(body, signal);
+    if (response.status === 404 && !local && who.route)
+      throw new RunError(
+        "No matching OpenRouter endpoint. Check the model ID and use Find hosts in Settings.",
+      );
     if (!response.ok) throw new RunError(explain(response.status));
     const reply = await response.json();
     const message = local ? reply.message : reply.choices?.[0]?.message;
@@ -73,6 +84,14 @@ export async function walk(s: Store, t: Turn) {
     usage.completion_tokens +=
       reply.usage?.completion_tokens ?? reply.eval_count ?? 0;
     usage.cost += reply.usage?.cost ?? 0;
+    t.onUsage?.(usage);
+    if (
+      (local ? reply.done_reason : reply.choices?.[0]?.finish_reason) ===
+      "length"
+    )
+      throw new RunError(
+        "The reply hit the token limit. Try asking for a shorter answer.",
+      );
     if (!text) throw new RunError("The provider sent an empty reply.");
     talk.push({ role: "assistant", content: text });
     return text;

@@ -68,9 +68,18 @@ const apps = { claude: "Claude Code", codex: "Codex" };
           >
             {{ t("Let them answer") }}
           </button>
-          <a routerLink="/settings" fragment="roles">{{
-            t("Use OpenRouter or Ollama")
-          }}</a>
+          <a
+            routerLink="/settings"
+            [queryParams]="{ model: 'openrouter' }"
+            fragment="models"
+            >{{ t("Connect OpenRouter") }}</a
+          >
+          <a
+            routerLink="/settings"
+            [queryParams]="{ model: 'ollama' }"
+            fragment="models"
+            >{{ t("Connect Ollama") }}</a
+          >
           <button type="button" class="link" (click)="look()">
             {{ t("Just look around, without a model") }}
           </button>

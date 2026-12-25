@@ -39,6 +39,7 @@ const reasons: Record<Reason, string> = {
   close: "Please vote on whether this question should be open.",
 };
 export interface Turn {
+  onUsage?: (usage: unknown) => void;
   system: string;
   opening: string;
   who: Profile;
@@ -336,14 +337,16 @@ export function turns(
       ? brief(s, role, who.card, visit.meta)
       : full(s, role, who.card, visit);
     const opening = `You are ${who.name}. You were called to the question "${question.title}". ${reasons[reason]}${extra.blind ? " Several members are answering separately. You cannot see their answers, so give your own best one." : ""}${bounty && role === "member" ? ` The question is stuck, so there is a bounty of ${bounty} reputation on it. The thread shows every answer that was tried or closed, with earlier versions. Work out why each one failed, and do not offer the same idea again.` : ""}${question.closed && role === "member" ? " The question is closed, so it takes comments but no answers." : ""}${review ? ` Grade these answers: ${review.join(", ")}.` : ""}${simple ? "" : ` Start with read_thread. Reply with ${posting[role]}: nothing else you write is seen.`}${extra.attempt ? "\n\nTheir attempt:\n\n" + extra.attempt : ""}`;
+    let partial: unknown;
     const finish = (state: string, usage: unknown, error: string | null) => {
       if (!s.db.isOpen) return;
       const { calls, posts } = visit;
+      const billed = usage ?? partial;
       s.run(
         "UPDATE runs SET state=?,error=?,usage=?,result=?,finished=CURRENT_TIMESTAMP WHERE key=? AND state='running'",
         state,
         error,
-        usage ? JSON.stringify(usage) : null,
+        billed ? JSON.stringify(billed) : null,
         JSON.stringify({ system, opening, calls, posts }),
         key,
       );
@@ -358,7 +361,16 @@ export function turns(
         control.signal.throwIfAborted();
         return await taker(
           s,
-          { system, opening, who, visit, reason, token, signal },
+          {
+            system,
+            opening,
+            who,
+            visit,
+            reason,
+            token,
+            signal,
+            onUsage: (value) => (partial = value),
+          },
           site,
         );
       } finally {

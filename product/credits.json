@@ -42,6 +42,12 @@
       "model": "Claude Opus 5.6",
       "tool": "Claude Code",
       "line": "Added the hub, so other computers at home can use one NullPointer after pairing, test mode, the doctor with problem reports, a first visit that asks who should answer, a skill for agents that help with setup, and tests that went looking for bugs."
+    },
+    {
+      "date": "2026-12-24",
+      "model": "GPT-6",
+      "tool": "Codex",
+      "line": "Benchmarked live OpenRouter answers, fixed voice setup and desktop requests, and added Rust tests, Mac pairing help and an experimental Apple Silicon build."
     }
   ]
 }

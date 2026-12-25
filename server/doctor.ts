@@ -28,7 +28,7 @@ import { copies, inspect, lacks } from "./cli.ts";
 import { commit } from "./commit.ts";
 import { addressOf, authority, readHub } from "./hub.ts";
 import { listens, mapped, ruleName, siteName, tlsFiles } from "./local.ts";
-import { keyring } from "./provider.ts";
+import { keyring, routerHosts } from "./provider.ts";
 import { hugoVersion } from "./site.ts";
 
 /**
@@ -184,7 +184,7 @@ export async function examine(p: Patient): Promise<Diagnosis> {
       return saved ? (JSON.parse(saved) as T) : otherwise;
     }, otherwise);
   const voices = calm(
-    () => all("SELECT id,name,provider,model FROM profiles"),
+    () => all("SELECT id,name,provider,model,route FROM profiles"),
     [],
   );
   const testing = setting("testing") === "1";
@@ -497,10 +497,22 @@ export async function examine(p: Patient): Promise<Diagnosis> {
         found("yellow", "openrouter-away", String(res.status)),
       );
     const { data } = await res.json();
-    return typeof data?.limit_remaining === "number" &&
-      data.limit_remaining <= 0
-      ? matters("openrouter", found("red", "key-empty"))
-      : ok();
+    if (typeof data?.limit_remaining === "number" && data.limit_remaining <= 0)
+      return matters("openrouter", found("red", "key-empty"));
+    const pinned = users("openrouter").filter((v) => v["route"]);
+    const models = [...new Set(pinned.map((v) => String(v["model"])))];
+    const lists = await Promise.all(models.map((model) => routerHosts(model)));
+    for (const v of pinned) {
+      const hosts = lists[models.indexOf(v["model"])]!;
+      const route = String(v["route"]).toLowerCase();
+      if (!hosts.some((h) => h === route || h.startsWith(route + "/")))
+        return found(
+          "yellow",
+          "openrouter-host",
+          [v["model"], ...hosts].join(" · "),
+        );
+    }
+    return ok();
   });
   look("voices", "ollama", async () => {
     const mine = users("ollama");

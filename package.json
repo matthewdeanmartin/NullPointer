@@ -27,6 +27,7 @@
     "pages": "node server/pages.ts",
     "restore": "node server/restore.ts",
     "bench": "node server/bench.ts",
+    "bench:bots": "node server/bench-bots.ts",
     "pages:serve": "node server/demo.ts",
     "pages:shots": "node product/shots.ts",
     "format": "prettier --write .",

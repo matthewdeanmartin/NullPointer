@@ -62,6 +62,15 @@ export const es: Record<string, string> = {
   "Save key": "Guardar clave",
   "Key saved": "Clave guardada",
   "No key saved": "Sin clave",
+  "Voice saved. Add an OpenRouter key to get answers.":
+    "Voz guardada. Añade una clave de OpenRouter para recibir respuestas.",
+  "Find hosts": "Buscar anfitriones",
+  "No hosts found. Check the model ID.":
+    "No se encontraron anfitriones. Revisa el ID del modelo.",
+  "The key works, but the selected host is not listed for this model.":
+    "La clave funciona, pero el anfitrión elegido no figura en la lista para este modelo.",
+  "Check the model ID and use Find hosts to choose a listed host.":
+    "Revisa el ID del modelo y usa Buscar anfitriones para elegir uno de la lista.",
   "Model ID": "ID del modelo",
   "Character card": "Ficha del personaje",
   "Describe expertise, tone and how to ask for clarification.":
@@ -1279,8 +1288,8 @@ export const es: Record<string, string> = {
   "Its browser warns you, because it does not know this computer yet. Choose Advanced and continue, this one time.":
     "Su navegador te avisa porque aún no conoce este ordenador. Elige Avanzado y continúa, solo esta vez.",
   "Make it trust this one": "Haz que confíe en este",
-  "The page there has the certificate and the command. First check that it shows this number. If it does not, stop.":
-    "La página de allí tiene el certificado y el comando. Primero comprueba que muestra este número. Si no, para.",
+  "The page there has the certificate and instructions. First check that it shows this number. If it does not, stop.":
+    "La página de allí tiene el certificado y las instrucciones. Primero comprueba que muestra este número. Si no, para.",
   "Its system": "Su sistema",
   "This is what it runs there, in PowerShell. Windows asks if you are sure.":
     "Esto es lo que se ejecuta allí, en PowerShell. Windows pregunta si estás seguro.",
@@ -1302,8 +1311,10 @@ export const es: Record<string, string> = {
     "Algunas VPN y routers retrasan los nombres .local. Una línea en el archivo hosts del otro ordenador lo evita. Hay que cambiarla cuando cambie la dirección de este ordenador.",
   "What trusting it means, and how to undo it":
     "Qué significa confiar en él y cómo deshacerlo",
-  "The other computer will believe any site whose certificate was made on this one, not only NullPointer. The key that makes them never leaves this computer. To undo it, run this there:":
-    "El otro ordenador creerá a cualquier sitio cuyo certificado se haya hecho en este, no solo a NullPointer. La clave que los hace nunca sale de este ordenador. Para deshacerlo, ejecuta esto allí:",
+  "The other computer trusts sites with certificates issued by this computer. The signing key stays here.":
+    "El otro ordenador confiará en los sitios con certificados emitidos por este ordenador. La clave de firma se queda aquí.",
+  "To undo this, open Keychain Access, find the certificate with the matching fingerprint in the login keychain and delete it.":
+    "Para deshacerlo, abre Acceso a Llaveros, busca el certificado con la misma huella en el llavero de inicio de sesión y elimínalo.",
   "PowerShell as administrator": "PowerShell como administrador",
   "Test mode is on, so Socrates plays every part. Your choices are kept for when you turn it off.":
     "El modo de prueba está activo, así que Sócrates hace todos los papeles. Tus elecciones se guardan para cuando lo desactives.",
@@ -1578,8 +1589,10 @@ export const es: Record<string, string> = {
     "Puede deberse a un disco lento, una VPN o la búsqueda de nombres.",
   "A key is saved. Try it to see if it works.":
     "Hay una clave guardada. Pruébala para ver si funciona.",
-  "Asking the internet looks for a new version at GitHub and asks OpenRouter whether your key works. That is free.":
-    "Preguntar en internet busca una versión nueva en GitHub y consulta a OpenRouter si tu clave funciona. Es gratis.",
+  "This checks GitHub for updates and OpenRouter for your key and selected hosts. It is free.":
+    "Busca actualizaciones en GitHub y comprueba la clave y los anfitriones elegidos en OpenRouter. Es gratis.",
+  "No matching OpenRouter endpoint. Check the model ID and use Find hosts in Settings.":
+    "No hay un destino compatible en OpenRouter. Revisa el ID del modelo y usa Buscar anfitriones en Ajustes.",
   "Ask the internet too": "Preguntar también en internet",
   "This opens a form on GitHub with the text below. Nothing is sent until you press the button there. The page is public, and you need a GitHub account.":
     "Esto abre un formulario en GitHub con el texto de abajo. No se envía nada hasta que pulses el botón allí. La página es pública y necesitas una cuenta de GitHub.",
@@ -1613,7 +1626,10 @@ export const es: Record<string, string> = {
   "They run with the app and sign-in on this computer, and count toward your plan.":
     "Funcionan con la aplicación y la sesión de este ordenador, y cuentan para tu plan.",
   "Let them answer": "Que respondan",
-  "Use OpenRouter or Ollama": "Usar OpenRouter u Ollama",
+  "Connect OpenRouter": "Conectar OpenRouter",
+  "Connect Ollama": "Conectar Ollama",
+  "The reply hit the token limit. Try asking for a shorter answer.":
+    "La respuesta alcanzó el límite de tokens. Prueba a pedir una respuesta más corta.",
   "Just look around, without a model": "Solo echar un vistazo, sin modelo",
   "Not now": "Ahora no",
   "Done. Ask your first question, or test them first to be sure that they reply.":

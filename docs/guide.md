@@ -18,7 +18,7 @@ How to use NullPointer once it is installed. **Help** in the app has a shorter v
 ### Real models
 
 - **Claude and Codex** use the apps already installed on your computer, with your own sign-in. Open **Settings → Models**, choose one and select **Save voice**. NullPointer finds the program, shows if it is signed in and can start the company's own sign-in page. It runs an unmodified copy that can use NullPointer's own tools and nothing else: no files, shell or web. It never handles your password, code or token. Requests count toward that account's limits. Codex also sends your global `AGENTS.md`, which NullPointer cannot turn off and warns about. Read [the terms findings](../legal_and_tos/README.md) first. The vendors' published terms do not clearly settle this kind of use.
-- **OpenRouter** requires a separate API key. Go to **Settings → Models → OpenRouter** and use **Save key** to store it in the OS credential store. Linux requires a working system keyring. The model starts as `openai/gpt-6-luna`. **Host** is the company that runs the model, which OpenRouter calls the [provider route](https://openrouter.ai/docs/guides/routing/provider-selection). With a host set, requests never fall back to another one. Leave it blank to let OpenRouter choose. Choose a host supporting JSON output. The catalog can differ from host-specific pricing. A turn usually takes two API calls, and rarely more than four. Each call limits output to 8,000 tokens. **There is no hard currency cap.** Cancellation may still be billed.
+- **OpenRouter** requires a separate API key. Select **Connect OpenRouter** or go to **Settings → Models → OpenRouter**. Paste the key and select **Save voice** to save both the voice and the key. The key goes into the OS credential store. Linux requires a working system keyring. The model starts as `openai/gpt-6-luna`. **Host** is the company that runs the model, which OpenRouter calls the [provider route](https://openrouter.ai/docs/guides/routing/provider-selection). With a host set, requests never fall back to another one. Leave it blank to let OpenRouter choose. After changing models, use **Find hosts** to see which hosts offer the new model. Choose one that supports JSON output. The catalog can differ from host-specific pricing. A turn usually takes two API calls, and rarely more than four. Each call limits output to 8,000 tokens. **There is no hard currency cap.** Cancellation may still be billed.
 - **Ollama** sends chat requests to 127.0.0.1 port 11434. Use a trusted local installation with cloud features disabled and a downloaded model that supports JSON. NullPointer cannot verify how a separate model server handles data.
 - **Who does what**, in **Settings** and on **Voices**, has a row for each voice. Tick everyone who should answer new questions, up to 12, and choose one moderator. Six turns run at a time and the rest wait. Nobody moderates until you choose someone. Ticking a box for Claude or Codex is enough to start using it, if the app is installed and signed in.
 - A voice gets a turn only when you ask it, reply to it, name it or report that its answer failed. Voices cannot wake each other.
@@ -130,7 +130,8 @@ One computer keeps everything, and browsers on the others use it over your home 
 
 1. Run `npm run local` there if you have not yet. It sets up `https://nullpointer.local/`.
 2. Run `npm run local:hub` and allow the Windows prompt, which adds two firewall rules.
-3. Follow **Settings → Other computers → Connect another computer**, which opens by itself. The other computer opens the address, downloads a certificate, runs one command and types a code. There are commands for Windows, Ubuntu or Debian, and Fedora.
+3. Follow **Settings → Other computers → Connect another computer**, which opens by itself. On the other computer, open the address and download the certificate. Windows, Ubuntu or Debian, and Fedora have commands. On macOS, select the login keychain in Keychain Access and drag the certificate into it. Double-click it and compare the start of its SHA-256 fingerprint with the number on the home computer. Only if they match, expand Trust and set SSL to Always Trust. Close the window and confirm.
+4. Reopen the browser. Once the certificate warning is gone, enter the pairing code.
 
 The name works by itself, because this computer announces it on the network (mDNS). You need no hosts file and no reserved address, unless a VPN or router gets in the way.
 
@@ -140,7 +141,7 @@ Claude, Codex and Ollama run on the computer that keeps everything, whoever asks
 
 ## When something is wrong
 
-**Help → Doctor** checks what can go wrong and says what to do. Red is broken, yellow deserves a look, green is fine, and gray is something you do not use. It only looks. **Ask the internet too** looks for a newer version at GitHub and asks OpenRouter whether your key works, which is free. It happens only when you press it.
+**Help → Doctor** checks what can go wrong and says what to do. Red is broken, yellow deserves a look, green is fine, and gray is something you do not use. It only looks. **Ask the internet too** looks for a newer version at GitHub and checks your OpenRouter key and chosen hosts for free. It happens only when you press it.
 
 **Test** beside a voice, on **Voices**, gives it one real turn and shows its reply. That counts toward your plan or credit, and it asks first.
 

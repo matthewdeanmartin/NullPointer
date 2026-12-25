@@ -18,8 +18,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /**
- * Builds the desktop app: npm run desktop makes one to run here, and
- * npm run desktop:package makes installers. Run npm run build first.
+ * Builds the desktop app. macOS gets a local .app only, never an installer.
+ * Run npm run build first.
  */
 const root = fileURLToPath(new URL("..", import.meta.url));
 const at = (...parts: string[]) => join(root, ...parts);
@@ -41,6 +41,11 @@ const node = {
     hash: "382e7f8a496c242fcfa2063d23d7904cb5b0629a6cb059e26548f047511e41ae",
     triple: "x86_64-unknown-linux-gnu",
   },
+  "darwin-arm64": {
+    file: "node-v26.15.1-darwin-arm64.tar.gz",
+    hash: "61736b6519adcc3142aba5a7cffe0763cd750f96b58a27ea4c95f109d9fe6515",
+    triple: "aarch64-apple-darwin",
+  },
 };
 async function download(url: string, hash: string) {
   const response = await fetch(url);
@@ -53,11 +58,17 @@ async function download(url: string, hash: string) {
 async function runtime() {
   if (node.version !== node.for)
     throw Error("Update the Node.js hashes in desktop/build.ts.");
-  const target = (node as Partial<typeof node>)[
-    `${process.platform}-${process.arch}` as "linux-x64"
-  ];
+  const platform = `${process.platform}-${process.arch}`;
+  const target =
+    platform === "darwin-arm64" ||
+    platform === "linux-x64" ||
+    platform === "win32-x64"
+      ? node[platform]
+      : undefined;
   if (!target)
-    throw Error("The desktop app is built for Windows and Linux x64.");
+    throw Error(
+      "The desktop app needs x64 Node on Windows or Linux, or arm64 Node on Apple Silicon.",
+    );
   const program = join(engine, "nullpointer-engine-" + target.triple);
   const stamp = join(engine, "node.sha256");
   const license = join(files, "licenses", "node.txt");
@@ -83,9 +94,13 @@ async function runtime() {
   else {
     const folder = mkdtempSync(join(tmpdir(), "np-node-"));
     try {
-      writeFileSync(join(folder, "node.tar.xz"), data);
-      const inside = target.file.replace(".tar.xz", "/bin/node");
-      execFileSync("tar", ["-xJf", "node.tar.xz", inside], { cwd: folder });
+      writeFileSync(join(folder, target.file), data);
+      const inside = target.file.replace(/\.tar\.(gz|xz)$/, "/bin/node");
+      execFileSync(
+        "tar",
+        [target.file.endsWith(".gz") ? "-xzf" : "-xJf", target.file, inside],
+        { cwd: folder },
+      );
       cpSync(join(folder, inside), program);
     } finally {
       rmSync(folder, { recursive: true, force: true });
@@ -157,6 +172,8 @@ if (!existsSync(at("dist/client/browser/index.html")))
 rmSync(files, { recursive: true, force: true });
 await runtime();
 await server();
+// Cargo checks need these resources, but no installer or window.
+if (process.argv.includes("--prepare")) process.exit(0);
 const tauri = createRequire(import.meta.url).resolve(
   "@tauri-apps/cli/tauri.js",
 );
@@ -165,7 +182,12 @@ execFileSync(
   process.execPath,
   [
     ...[tauri, "build"],
-    ...(packaging ? [] : ["--debug", "--no-bundle"]),
+    ...(packaging ? [] : ["--debug"]),
+    ...(process.platform === "darwin"
+      ? ["--bundles", "app", "--no-sign", "--no-binary-patching"]
+      : packaging
+        ? []
+        : ["--no-bundle"]),
     ...["--", "--locked"],
   ],
   { cwd: root, stdio: "inherit" },

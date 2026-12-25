@@ -27,8 +27,7 @@ struct Line {
     status: u16,
     #[serde(default)]
     headers: HashMap<String, String>,
-    #[serde(default)]
-    body: String,
+    body: Option<String>,
     #[serde(default)]
     ready: bool,
     failed: Option<String>,
@@ -66,7 +65,12 @@ fn plain(path: &Path) -> PathBuf {
 
 impl Engine {
     pub fn start(folder: PathBuf, version: String) -> Arc<Self> {
-        let engine = Arc::new(Self {
+        let engine = Self::new(folder, version);
+        engine.launch(engine.command());
+        engine
+    }
+    fn new(folder: PathBuf, version: String) -> Arc<Self> {
+        Arc::new(Self {
             folder: plain(&folder),
             version,
             inner: Mutex::new(Inner {
@@ -78,20 +82,21 @@ impl Engine {
                 run: 0,
             }),
             changed: Condvar::new(),
-        });
-        engine.launch();
-        engine
+        })
     }
     fn lock(&self) -> MutexGuard<'_, Inner> {
         // A panic elsewhere must not take the questions out of reach.
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }
-    fn launch(self: &Arc<Self>) {
+    fn launch(self: &Arc<Self>, command: std::io::Result<Command>) {
         let mut inner = self.lock();
+        if inner.run != 0 && !matches!(inner.state, State::Failed(_)) {
+            return;
+        }
         inner.run += 1;
         inner.state = State::Starting;
         let run = inner.run;
-        match self.command().and_then(|mut c| c.spawn()) {
+        match command.and_then(|mut c| c.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn()) {
             Ok(mut child) => {
                 inner.input = child.stdin.take();
                 let output = child.stdout.take();
@@ -121,8 +126,6 @@ impl Engine {
             .arg(self.folder.join("server").join("desktop.mjs"))
             .env("NULLPOINTER_VERSION", &self.version)
             .env_remove("NODE_OPTIONS")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
             .stderr(Stdio::inherit());
         // An AppImage points programs at its own libraries. The engine starts
         // Claude Code, Codex, Hugo and the browser, which need the system's.
@@ -155,19 +158,35 @@ impl Engine {
         Ok(command)
     }
     fn receive(&self, run: u64, text: &str) {
-        let Ok(line) = serde_json::from_str::<Line>(text) else {
-            return;
-        };
+        let parsed = serde_json::from_str::<Line>(text);
         let mut inner = self.lock();
         if inner.run != run {
             return;
         }
+        let Ok(line) = parsed else {
+            // Recover the ID even when another field has the wrong type.
+            // With no usable ID we cannot tell which caller lost its reply.
+            #[derive(Deserialize)]
+            struct Envelope {
+                id: u64,
+            }
+            if let Ok(envelope) = serde_json::from_str::<Envelope>(text) {
+                inner.waiting.remove(&envelope.id);
+            } else {
+                inner.waiting.clear();
+            }
+            return;
+        };
         if let Some(id) = line.id {
-            if let Some(sender) = inner.waiting.remove(&id) {
+            if let Some(sender) = inner.waiting.remove(&id)
+                && (100..=599).contains(&line.status)
+                && let Some(encoded) = line.body
+                && let Ok(body) = STANDARD.decode(encoded)
+            {
                 let _ = sender.send(Reply {
                     status: line.status,
                     headers: line.headers,
-                    body: STANDARD.decode(line.body).unwrap_or_default(),
+                    body,
                 });
             }
             return;
@@ -176,6 +195,9 @@ impl Engine {
             inner.state = State::Ready;
         } else if let Some(reason) = line.failed {
             inner.state = State::Failed(reason);
+            inner.waiting.clear();
+        } else {
+            inner.waiting.clear();
         }
         self.changed.notify_all();
     }
@@ -190,10 +212,12 @@ impl Engine {
         inner.input = None;
         // Dropping the senders tells every waiting request that no reply comes.
         inner.waiting.clear();
-        if let Some(mut child) = inner.child.take() {
+        let child = inner.child.take();
+        self.changed.notify_all();
+        drop(inner);
+        if let Some(mut child) = child {
             let _ = child.wait();
         }
-        self.changed.notify_all();
     }
     /// Waits for the first start. After that it returns at once.
     pub fn wait(&self) -> Result<(), String> {
@@ -210,7 +234,7 @@ impl Engine {
     }
     pub fn restart(self: &Arc<Self>) {
         if matches!(self.lock().state, State::Failed(_)) {
-            self.launch();
+            self.launch(self.command());
         }
     }
     pub fn ask(&self, request: &Request<Vec<u8>>) -> Option<Reply> {
@@ -237,10 +261,11 @@ impl Engine {
             })
             .to_string();
             line.push('\n');
-            inner.waiting.insert(id, sender);
             let input = inner.input.as_mut()?;
             input.write_all(line.as_bytes()).ok()?;
             input.flush().ok()?;
+            // The reader takes the same lock, so it cannot overtake registration.
+            inner.waiting.insert(id, sender);
         }
         receiver.recv().ok()
     }
@@ -249,6 +274,9 @@ impl Engine {
         let child = {
             let mut inner = self.lock();
             inner.run += 1;
+            inner.state = State::Failed("the engine stopped".into());
+            inner.waiting.clear();
+            self.changed.notify_all();
             inner.input = None;
             inner.child.take()
         };
@@ -268,6 +296,148 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::mpsc::TryRecvError;
+
+    fn fixture(script: &str) -> Arc<Engine> {
+        let engine = Engine::new("unused".into(), "1".into());
+        let mut command = Command::new("node");
+        command.env_remove("NODE_OPTIONS").args(["-e", script]);
+        engine.launch(Ok(command));
+        engine
+    }
+
+    #[test]
+    fn round_trip_preserves_binary_data_and_strips_browser_routing_headers() {
+        let engine = fixture(
+            r#"
+            console.log(JSON.stringify({ready:true}));
+            require('node:readline').createInterface({input:process.stdin}).on('line', line => {
+                const {id,method,url,headers,body}=JSON.parse(line);
+                console.log(JSON.stringify({id,status:201,headers:{...headers,method,url},body}));
+            });"#,
+        );
+        let request = Request::builder()
+            .method("POST")
+            .uri("/api/upload?q=a%20b")
+            .header("Host", "wrong")
+            .header("Origin", "wrong")
+            .header("Referer", "wrong")
+            .header("X-NullPointer", "session")
+            .body(vec![0, 10, 13, 255])
+            .unwrap();
+        let reply = engine.ask(&request).unwrap();
+        engine.stop();
+        assert_eq!(reply.status, 201);
+        assert_eq!(reply.body, request.body().as_slice());
+        assert_eq!(
+            reply.headers,
+            HashMap::from([
+                ("method".into(), "POST".into()),
+                ("url".into(), "/api/upload?q=a%20b".into()),
+                ("x-nullpointer".into(), "session".into()),
+            ])
+        );
+    }
+
+    #[test]
+    fn child_exit_during_a_request_unblocks_the_caller() {
+        let engine = fixture(
+            r#"
+            console.log(JSON.stringify({ready:true}));
+            process.stdin.once('data',()=>process.exit(3));"#,
+        );
+        engine.wait().unwrap();
+        let (tx, rx) = channel();
+        let caller = engine.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(caller.ask(&Request::new(Vec::new())).is_none());
+        });
+        let result = rx.recv_timeout(Duration::from_secs(10));
+        engine.stop();
+        assert_eq!(result, Ok(true));
+    }
+
+    #[test]
+    fn startup_error_survives_eof_and_old_messages_cannot_break_a_retry() {
+        let engine = fixture(r#"console.log(JSON.stringify({failed:"in-use"}));"#);
+        assert_eq!(engine.wait().unwrap_err(), "in-use");
+        engine.ended(1);
+        assert_eq!(engine.wait().unwrap_err(), "in-use");
+        let mut command = Command::new("node");
+        command.env_remove("NODE_OPTIONS").args([
+            "-e",
+            r#"console.log('{"ready":true}'); process.stdin.resume();"#,
+        ]);
+        engine.launch(Ok(command));
+        engine.wait().unwrap();
+        engine.receive(1, r#"{"failed":"stale"}"#);
+        engine.ended(1);
+        assert!(engine.wait().is_ok());
+        engine.stop();
+    }
+
+    fn pending(engine: &Engine, id: u64) -> std::sync::mpsc::Receiver<Reply> {
+        let (tx, rx) = channel();
+        engine.lock().waiting.insert(id, tx);
+        rx
+    }
+
+    #[test]
+    fn shutdown_releases_waiters_even_when_the_reader_exits_late() {
+        let engine = Engine::start("nowhere".into(), "1".into());
+        engine.receive(1, r#"{"ready":true}"#);
+        let rx = pending(&engine, 1);
+        engine.stop();
+        engine.ended(1);
+        assert!(matches!(rx.try_recv(), Err(TryRecvError::Disconnected)));
+        assert!(engine.wait().is_err());
+    }
+
+    #[test]
+    fn invalid_base64_is_not_a_successful_empty_response() {
+        let engine = Engine::start("nowhere".into(), "1".into());
+        let rx = pending(&engine, 7);
+        engine.receive(1, r#"{"id":7,"status":200,"body":"%%%"}"#);
+        assert!(matches!(rx.try_recv(), Err(TryRecvError::Disconnected)));
+    }
+
+    #[test]
+    fn unusable_replies_never_leave_a_caller_waiting() {
+        let engine = Engine::start("nowhere".into(), "1".into());
+        for text in [
+            r#"{"id":7,"status":200}"#,
+            r#"{"id":7,"status":999,"body":""}"#,
+            r#"{"id":7,"body":""}"#,
+            "{",
+            "{}",
+        ] {
+            let rx = pending(&engine, 7);
+            engine.receive(1, text);
+            assert!(
+                matches!(rx.try_recv(), Err(TryRecvError::Disconnected)),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn bad_fields_release_only_the_request_they_belong_to() {
+        let engine = Engine::start("nowhere".into(), "1".into());
+        let bad = pending(&engine, 8);
+        let good = pending(&engine, 9);
+        engine.receive(1, r#"{"id":8,"status":"broken","body":""}"#);
+        assert!(matches!(bad.try_recv(), Err(TryRecvError::Disconnected)));
+        engine.receive(1, r#"{"id":9,"status":204,"body":""}"#);
+        assert_eq!(good.try_recv().unwrap().status, 204);
+    }
+
+    #[test]
+    fn lost_input_does_not_leave_a_pending_request() {
+        let engine = Engine::start("nowhere".into(), "1".into());
+        engine.receive(1, r#"{"ready":true}"#);
+        assert!(engine.ask(&Request::new(Vec::new())).is_none());
+        assert!(engine.lock().waiting.is_empty());
+    }
 
     #[test]
     fn long_windows_paths_become_plain() {

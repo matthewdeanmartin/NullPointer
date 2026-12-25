@@ -2,6 +2,7 @@ import { Component, input, signal } from "@angular/core";
 import { RouterLink } from "@angular/router";
 import {
   forgetCommands,
+  macTrust,
   shortPrint,
   systemNames,
   systems,
@@ -63,7 +64,7 @@ import { translate } from "./translations";
             <p>
               {{
                 t(
-                  "The page there has the certificate and the command. First check that it shows this number. If it does not, stop."
+                  "The page there has the certificate and instructions. First check that it shows this number. If it does not, stop."
                 )
               }}
             </p>
@@ -83,24 +84,29 @@ import { translate } from "./translations";
                 </button>
               }
             </div>
-            <p>
-              {{
-                t(
-                  system() === "windows"
-                    ? "This is what it runs there, in PowerShell. Windows asks if you are sure."
-                    : "This is what it runs there, in a terminal."
-                )
-              }}
-            </p>
-            <pre tabindex="0">{{ commands[system()] }}</pre>
-            @if (system() !== "windows") {
+            @let os = system();
+            @if (os === "macos") {
+              <p>{{ mac[lang() === "es" ? "es" : "en"] }}</p>
+            } @else {
               <p>
                 {{
-                  t(
-                    "Firefox on Linux has its own list: Settings → Privacy & Security → Certificates → View Certificates → Authorities → Import."
-                  )
+                  os === "windows"
+                    ? t(
+                        "This is what it runs there, in PowerShell. Windows asks if you are sure."
+                      )
+                    : t("This is what it runs there, in a terminal.")
                 }}
               </p>
+              <pre tabindex="0">{{ commands[os] }}</pre>
+              @if (os !== "windows") {
+                <p>
+                  {{
+                    t(
+                      "Firefox on Linux has its own list: Settings → Privacy & Security → Certificates → View Certificates → Authorities → Import."
+                    )
+                  }}
+                </p>
+              }
             }
             <p>
               {{ t("You can also carry the certificate over yourself:") }}
@@ -147,11 +153,22 @@ import { translate } from "./translations";
           <p>
             {{
               t(
-                "The other computer will believe any site whose certificate was made on this one, not only NullPointer. The key that makes them never leaves this computer. To undo it, run this there:"
+                "The other computer trusts sites with certificates issued by this computer. The signing key stays here."
               )
             }}
           </p>
-          <pre tabindex="0">{{ forget[system()](trust.sha1) }}</pre>
+          @let os = system();
+          @if (os === "macos") {
+            <p>
+              {{
+                t(
+                  "To undo this, open Keychain Access, find the certificate with the matching fingerprint in the login keychain and delete it."
+                )
+              }}
+            </p>
+          } @else {
+            <pre tabindex="0">{{ forget[os](trust.sha1) }}</pre>
+          }
         </details>
       }
     }
@@ -167,6 +184,7 @@ export class Connect {
   loaded = signal(false);
   systems = systems;
   names = systemNames;
+  mac = macTrust;
   commands = trustCommands;
   forget = forgetCommands;
   file = trustPath;

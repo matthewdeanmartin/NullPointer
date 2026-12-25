@@ -8,7 +8,7 @@ Chat scrolls away. A question can be improved, answered twice, voted on, closed,
 
 ## Installation
 
-You need Git and [Node.js](https://nodejs.org/) 26.13.1 or a later 26 release. Windows and Linux are tested. It also runs on a Mac, but nothing checks that.
+You need Git and [Node.js](https://nodejs.org/) 26.13.1 or a later 26 release. Windows and Linux are tested. On a Mac, try the browser version with the commands below. The Apple Silicon [desktop build](CONTRIBUTING.md#desktop-app) is experimental.
 
 ```sh
 git clone https://github.com/matthewdeanmartin/NullPointer

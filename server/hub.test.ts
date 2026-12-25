@@ -148,6 +148,25 @@ it("gives a stranger the pairing page and nothing else", async () => {
   const es = await visit("/pair", {}, { "accept-language": "es-MX" });
   expect(es.body).toContain("Vincula este navegador");
 });
+it("opens the Mac pairing steps in the browser's language", async () => {
+  const agent =
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15";
+  for (const [lang, name] of [
+    ["en-US", "Keychain Access"],
+    ["es-MX", "Acceso a Llaveros"],
+  ] as const) {
+    const { body } = await visit(
+      "/pair",
+      {},
+      { "user-agent": agent, "accept-language": lang },
+    );
+    const active = body.split("<details open>")[1]?.split("</details>")[0];
+    expect(active).toContain("<summary>macOS</summary>");
+    expect(active).toContain(name);
+    expect(active).not.toContain("PowerShell");
+    expect(active).not.toContain("Linux");
+  }
+});
 it("lets a paired browser work until it is revoked", async () => {
   const cookie = await paired();
   const session = await visit(
